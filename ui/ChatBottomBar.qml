@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Shapes
+import QtQuick.Templates as T
 import Quickshell
 import qs.Common
 import qs.Services
@@ -9,6 +11,9 @@ Column {
     id: columnBottomSection
 
     property var availableAisModel
+    property var thinkingInfo
+    property string thinkingLevel
+    signal thinkingLevelSelected(string level)
     property string aiModel
     property bool isModelAvailable
     property string pendingInputText
@@ -44,6 +49,61 @@ Column {
     spacing: Theme.spacingM
     width: parent.width
 
+    component ChatSelector: AiSelector {
+        id: selector
+        showTrigger: false
+        implicitHeight: triggerHeight
+        popupAnchorItem: labelButton
+        focusReturnTarget: labelButton
+        popupWidth: 0
+
+        T.Button {
+            id: labelButton
+            anchors.fill: parent
+            focusPolicy: Qt.StrongFocus
+            hoverEnabled: true
+            text: selector.currentValue ? selector.labelOf(selector.currentValue) : selector.emptyText
+            Accessible.role: Accessible.ComboBox
+            Accessible.name: selector.text + ", " + text
+
+            contentItem: StyledText {
+                id: label
+                text: labelButton.text
+                font.pixelSize: Theme.fontSizeMedium
+                color: labelButton.hovered || labelButton.visualFocus ? Theme.primary : Theme.surfaceText
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.NoWrap
+                elide: Text.ElideRight
+
+                Shape {
+                    id: underline
+                    width: Math.min(label.contentWidth, label.width)
+                    height: 1
+                    x: label.effectiveHorizontalAlignment === Text.AlignRight ? label.width - width : 0
+                    y: Math.ceil((label.height + label.contentHeight) / 2)
+                    opacity: labelButton.hovered || labelButton.visualFocus ? 1 : 0.6
+
+                    ShapePath {
+                        strokeColor: label.color
+                        strokeWidth: 1
+                        strokeStyle: ShapePath.DashLine
+                        dashPattern: [3, 2]
+                        capStyle: ShapePath.FlatCap
+                        startX: 0
+                        startY: 0.5
+                        PathLine { x: underline.width; y: 0.5 }
+                    }
+                }
+            }
+
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            onClicked: selector.openDropdownMenu()
+            Keys.onDownPressed: selector.showDropdownMenu()
+            Keys.onReturnPressed: selector.openDropdownMenu()
+            Keys.onEnterPressed: selector.openDropdownMenu()
+        }
+    }
+
     ChatInput {
         id: chatInput
         width: parent.width
@@ -60,6 +120,8 @@ Column {
 
     Row {
         id: bottomModelSelectorRow
+        readonly property real selectorWidth: Math.max(0, width - btnSettings.width - rowBottomRowActions.width
+                                                       - spacing * (effortSelector.visible ? 3 : 2))
         x: columnBottomSection.leftInset
         width: parent.width - columnBottomSection.leftInset - columnBottomSection.rightInset
         height: Theme.buttonHeightXS
@@ -77,10 +139,11 @@ Column {
             }
         }
 
-        AiSelector {
+        ChatSelector {
             id: cbModelSelector
+            text: "Model"
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - btnSettings.width - rowBottomRowActions.width - (bottomModelSelectorRow.spacing * 2)
+            width: bottomModelSelectorRow.selectorWidth - (effortSelector.visible ? effortSelector.width : 0)
 
             maxPopupHeight: popoutHeight * 0.6
             model: availableAisModel
@@ -94,6 +157,26 @@ Column {
                     columnBottomSection.checkModelAvailability();
                 }
             }
+        }
+
+        ChatSelector {
+            id: effortSelector
+            readonly property var levels: columnBottomSection.thinkingInfo?.levels || []
+            visible: levels.length > 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(112, Math.round(bottomModelSelectorRow.selectorWidth * 0.4))
+            maxPopupHeight: columnBottomSection.popoutHeight * 0.6
+            text: "Thinking level"
+            openUpwards: true
+            options: levels.map(level => level.name)
+            optionValues: levels.map(level => level.value)
+            emptyText: "Agent default"
+            Binding {
+                target: effortSelector
+                property: "currentValue"
+                value: columnBottomSection.thinkingLevel || columnBottomSection.thinkingInfo?.current || ""
+            }
+            onValueChanged: value => columnBottomSection.thinkingLevelSelected(value)
         }
 
         Row {

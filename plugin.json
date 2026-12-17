@@ -8,6 +8,6 @@
   "type": "widget",
   "component": "./Sathi.qml",
   "settings": "./Settings.qml",
-  "permissions": ["settings_read", "settings_write", "network"],
+  "permissions": ["settings_read", "settings_write", "network", "process"],
   "dependencies": []
 }

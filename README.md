@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/0e90c1ff-e7d1-4b15-98a0-434727c99665
 ### Prerequisites
 
 - Dank Material Shell
-- A supported AI Provider API key or an OpenAI Compatible local server like [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai/).
+- A supported provider API key, an OpenAI-compatible server, or a supported CLI installed and signed in on your computer.
 
 ### 1. Install Plugin Dependencies
 
@@ -47,9 +47,22 @@ https://github.com/user-attachments/assets/0e90c1ff-e7d1-4b15-98a0-434727c99665
      - For OpenAI: Leave the URL as `https://api.openai.com` and enter your API Key.
      - For Ollama: Set the URL to `http://localhost:11434` and leave the API key blank.
      - For LM Studio: Set the URL to `http://localhost:1234` and leave the API key blank.
+   - **Antigravity CLI**, **Codex CLI**, or **Local CLI (ACP)** use an installed command-line agent. See the local CLI setup below.
 4. Click **Add Provider**. You can add as many as you need!
 5. (Optional) Set a custom **System Prompt** to define the AI's persona, and configure your History limits.
 6. (Optional) Enable **Smarter Context** and pick a **Fast Model** (a small, cheap model is ideal).
+
+## Local CLI providers
+
+Sign in through the CLI in a terminal, then add **Antigravity CLI** or **Codex CLI** in Sathi settings. Sathi launches `agy acp --sandbox` or `codex app-server` and lists the models the agent offers. The CLI uses its own account, credentials, and usage limits. If DMS cannot find the command, replace the executable name with its absolute path.
+
+For another agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com/), choose **Local CLI (ACP)** and enter its executable and arguments as a JSON array, for example `["/opt/my-agent/bin/agent", "acp"]`. Sathi launches that array directly when the provider is enabled. An ACP agent that offers no model selector appears as **Agent default**.
+
+When a model offers reasoning controls, the current **Thinking level** appears beside the model name. Click either label to see its options. Sathi uses the CLI’s setting until you pick a level and remembers your choice per provider instance and model. A change applies to the next message in the same conversation.
+
+Each provider instance and model has its own agent conversation. Follow-ups send only the new message. **Persist Chat History** lets Sathi save the session ID for the next launch. Codex can resume its threads, and ACP agents can resume when they support session loading. **Clear chat** starts fresh in Sathi. The CLI controls retention of its own transcripts.
+
+Local agents manage their context and are excluded from Smarter Context routing and background summarization. Codex runs with a read-only sandbox. Sathi cancels ACP permission prompts and does not provide client-side filesystem or terminal tools. The installed agent's own settings govern tools it can use independently.
 
 ## Smarter Context
 
@@ -74,7 +87,7 @@ full-recent-history behavior, so nothing ever blocks your chat.
 
 1. Click the **Sathi** widget in your shelf/panel or trigger your custom shortcut.
 2. The bottom bar contains a quick-access settings icon, a clear-chat button, and a pin toggle.
-3. Select your preferred model from the dropdown. It groups models by your configured provider names.
+3. Click the model label and select your preferred model.
 4. Type your message and press Enter!
 
 ## Troubleshooting

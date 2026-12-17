@@ -13,8 +13,34 @@ Item {
     property string lmstudioUrl: ""
     property string anthropicApiKey: ""
 
+    property string selectedModel: ""
+    property var thinkingInfo: null
+    property var _inspectedModel: null
+    property var _stopInspection: null
+
+    onSelectedModelChanged: refreshThinking()
+    Component.onDestruction: if (_stopInspection) _stopInspection()
+
+    function refreshThinking() {
+        var selected = selectedModel ? Providers.resolveInstance(selectedModel) : null;
+        var model = selected && selected.model;
+        if (model === _inspectedModel) return;
+        _inspectedModel = model;
+        if (_stopInspection) _stopInspection();
+        _stopInspection = null;
+        thinkingInfo = null;
+        if (selected && selected.instance.localAgent) {
+            _stopInspection = selected.instance.localAgent.thinkingForModel(model.name, info => {
+                if (model === _inspectedModel) thinkingInfo = info;
+            });
+        }
+    }
+
     signal newModels(string modelData)
     signal clearingModels()
+    signal localAgentError(string provider, string reason)
+
+    LocalAgents { id: localAgents }
     
     property string _lastHash: ""
     
@@ -47,22 +73,29 @@ Item {
         
         console.info("[ChatBackendSettings] Debounced doLoadProviders triggered. Settings changed.");
         Providers.clearProviders();
+        refreshThinking();
         clearingModels();
         
         let hasCustom = customProviders && customProviders.length > 0;
         
+        localAgents.configure(customProviders || []);
         if (hasCustom) {
             console.info("[ChatBackendSettings] Loading " + customProviders.length + " custom providers");
             for (let i = 0; i < customProviders.length; i++) {
                 let p = customProviders[i];
                 if (!p || !p.type || p.enabled === false) continue;
                 
+                if (p.type === "acp" && (!p.command || !p.command.length)) continue;
+
                 // Decrypt credential
                 let rawCred = Crypto.decodeKey(p.credential);
                 let pid = p.id || p.name;
                 
-                Providers.addCustomProvider(p.type, p.name, rawCred, p.url, p.useGrounding, pid, p.modelFilter);
-                Providers.fetchModelsForInstance(pid, processModels);
+                Providers.addCustomProvider(p.type, p.name, rawCred, p.url, p.useGrounding, pid, p.modelFilter, localAgents.clients[pid]);
+                Providers.fetchModelsForInstance(pid, (models, error) => {
+                    if (error && localAgents.clients[pid]) localAgentError(p.name, error);
+                    processModels(models, error);
+                });
             }
         } else {
             console.info("[ChatBackendSettings] No custom providers found, checking legacy keys");
@@ -91,11 +124,16 @@ Item {
     }
 
     function processModels (models, error) {
+        refreshThinking();
         if (models) {
             newModels(JSON.stringify(models));
         } else {
             newModels("[]");
         }
+    }
+
+    function clearLocalSessions() {
+        for (var id in localAgents.clients) localAgents.clients[id].clearSession();
     }
 
     function isModelAvailable(modelName) {
