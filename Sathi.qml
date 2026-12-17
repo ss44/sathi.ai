@@ -312,6 +312,9 @@ onNewMessage: (text, isError, metadata) => {
         sourceComponent: DmsWidgets.DSlideout {
             layerNamespace: "dms:sathi-ai"
             title: "Sathi.AI"
+            slideoutWidth: Math.min(480, modelData?.width ?? 480)
+            expandedWidthValue: Math.min(960, modelData?.width ?? 960)
+            expandable: expandedWidthValue > slideoutWidth
             triggerUsesOverlayLayer: LayerShell.envUsesOverlay("DMS_DANKBAR_LAYER", root.barConfig?.useOverlayLayer ?? false)
             content: chatContent
             onRevealed: loadedItem?.focusInput()

@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/0e90c1ff-e7d1-4b15-98a0-434727c99665
 ### 2. Configuration
 
 1. Enable the plugin in Dank Settings.
-2. Open the **Sathi** settings page. Under **Chat window**, choose **Popout** (default) or **Slideout**. Slideout opens from the right edge of the screen where you click the bar icon.
+2. Open the **Sathi** settings page. Under **Chat window**, choose **Popout** (default) or **Slideout**. Slideout opens from the right edge of the screen where you click the bar icon. Use **Expand** beside the close button to widen the chat, and **Collapse** to return to its compact width.
 3. Under the **AI Providers** section, select a Provider Type:
    - **Google Gemini**: Requires an API Key from [Google AI Studio](https://aistudio.google.com/). Allows enabling Google Search Grounding.
    - **Anthropic Claude**: Requires an API Key from the [Claude Platform](https://platform.claude.com/settings/keys).
