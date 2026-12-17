@@ -86,13 +86,18 @@ jobs:
               text=True,
           ).stdout.strip()
           tag_exists = bool(local_tag or remote_tag)
+          if remote_tag and not local_tag:
+              subprocess.run(["git", "fetch", "origin", "tag", version], check=True)
+
+          # On a retry compare the tagged snapshot, even if HEAD has moved on.
+          snapshot = f"refs/tags/{version}" if tag_exists else "HEAD"
 
           def plugin_changed_since_release():
               # Follow releases on the default branch. With no matching tag,
               # --always returns a commit hash and the first release can proceed.
               baseline = subprocess.check_output(
                   ["git", "describe", "--tags", "--first-parent", "--abbrev=0",
-                   "--always", "--match", "1.[0-9]*.[0-9]*", "HEAD"],
+                   "--always", "--match", "1.[0-9]*.[0-9]*", "--exclude", version, snapshot],
                   text=True,
               ).strip()
               if "." not in baseline:
@@ -102,27 +107,37 @@ jobs:
               # contributor docs and tests when comparing the two trees.
               print(f"Comparing plugin files with release {baseline}.")
               paths = subprocess.check_output(
-                  ["git", "diff", "--name-only", f"refs/tags/{baseline}", "HEAD", "--", ".",
+                  ["git", "diff", "--name-only", f"refs/tags/{baseline}", snapshot, "--", ".",
                    ":(exclude).github", ":(exclude).agents", ":(exclude).vscode",
-                   ":(exclude)tests", ":(exclude,glob)**/*.md"],
+                   ":(exclude)tests", ":(exclude,glob)**/*.md", ":(exclude)plugin.json"],
               )
-              return bool(paths)
+              if paths:
+                  return True
 
-          skip = tag_exists or current > target
-          if tag_exists:
-              reason = f"Tag {version} already exists; nothing to release this week."
-          elif current > target:
+              # Existing tags include the generated version bump. Compare the
+              # remaining manifest fields so version-only tags stay unpublished.
+              def manifest(ref):
+                  data = json.loads(subprocess.check_output(["git", "show", f"{ref}:plugin.json"]))
+                  data.pop("version", None)
+                  return data
+
+              return manifest(f"refs/tags/{baseline}") != manifest(snapshot)
+
+          publish = current <= target and plugin_changed_since_release()
+          skip = tag_exists or not publish
+          if current > target:
               reason = (
                   f"plugin.json is already {current_text}, newer than this week's "
                   f"{version}; refusing to downgrade."
               )
+          elif not publish:
+              reason = "Plugin files match the previous release; skipping the weekly release."
+          elif tag_exists:
+              reason = f"Tag {version} already exists; checking its GitHub Release."
           elif current == target:
               reason = f"plugin.json already contains {version}; creating the missing tag."
-          elif plugin_changed_since_release():
-              reason = f"Preparing {current_text} -> {version}"
           else:
-              skip = True
-              reason = "Plugin files match the previous release; skipping the weekly bump."
+              reason = f"Preparing {current_text} -> {version}"
 
           update = current < target and not skip
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -130,6 +145,7 @@ jobs:
               output.write(f"version={version}\n")
               output.write(f"skip={'true' if skip else 'false'}\n")
               output.write(f"update={'true' if update else 'false'}\n")
+              output.write(f"publish={'true' if publish else 'false'}\n")
 
           print(reason)
           PY
@@ -188,3 +204,21 @@ jobs:
           # Push the commit and tag together so a partial push cannot leave a
           # tag without its matching commit.
           git push --atomic origin "HEAD:${RELEASE_BRANCH}" "refs/tags/${NEXT_VERSION}"
+
+      - name: Publish GitHub Release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          NEXT_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if draft=$(gh release view "$NEXT_VERSION" --json isDraft --jq '.isDraft'); then
+            if [[ "$draft" == "true" ]]; then
+              gh release edit "$NEXT_VERSION" --draft=false
+            else
+              echo "GitHub Release $NEXT_VERSION already exists."
+            fi
+          else
+            gh release create "$NEXT_VERSION" --verify-tag --title "$NEXT_VERSION" --generate-notes
+          fi
