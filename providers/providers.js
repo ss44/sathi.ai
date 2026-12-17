@@ -61,7 +61,7 @@ function clearProviders() {
     loadedModels = {};
 }
 
-function addCustomProvider(type, name, credential, url, useGrounding, id, modelFilter) {
+function addCustomProvider(type, name, credential, url, useGrounding, id, modelFilter, localAgent) {
     var pid = id || name;
     console.info("[Providers] Adding custom provider instance: '" + name + "' (id: " + pid + ") of type: '" + type + "' (credential length: " + (credential ? credential.length : 0) + ")");
     customProviderInstances[pid] = {
@@ -71,7 +71,8 @@ function addCustomProvider(type, name, credential, url, useGrounding, id, modelF
         credential: credential,
         url: url,
         useGrounding: useGrounding,
-        modelFilter: modelFilter || ""
+        modelFilter: modelFilter || "",
+        localAgent: localAgent
     };
 }
 
@@ -87,14 +88,14 @@ function fetchModelsForInstance(instanceId, callback) {
         return;
     }
     
-    var provider = ProviderRegistry[instance.type];
+    var provider = instance.localAgent || ProviderRegistry[instance.type];
     if (!provider) {
         console.error("[Providers] Error: Unknown provider type: " + instance.type);
         return;
     }
     
     // Set credential synchronously before calling listModels
-    if (instance.type !== 'openai' && instance.type !== 'hermes') {
+    if (!instance.localAgent && instance.type !== 'openai' && instance.type !== 'hermes') {
         console.info("[Providers] Setting API key for " + instance.type + " instance " + instance.name);
         provider.setApiKey(instance.credential);
     }
@@ -129,6 +130,7 @@ function fetchModelsForInstance(instanceId, callback) {
             filteredModels.forEach(m => {
                 m.provider = instanceId;
                 m.providerName = instance.name;
+                if (instance.localAgent) m.localAgent = true;
                 // Avoid model name collisions between different provider instances
                 // by using a unique internal ID, but preserving the original name for the API call
                 m.id = instanceId + "|" + m.name;
@@ -194,7 +196,7 @@ function getProviderForInstance(instance) {
     if (!instance) {
         throw new Error("No provider instance");
     }
-    var provider = ProviderRegistry[instance.type];
+    var provider = instance.localAgent || ProviderRegistry[instance.type];
     if (!provider) {
         throw new Error("Unknown provider type: " + instance.type);
     }
@@ -280,6 +282,10 @@ function sendRaw(messages, modelRef, callback) {
 
     var model = resolved.model;
     var instance = resolved.instance;
+    if (instance.localAgent) {
+        callback(null, "Local agent sessions cannot run background context requests");
+        return;
+    }
     var provider;
     try {
         provider = getProviderForInstance(instance);
@@ -340,13 +346,14 @@ function sendRaw(messages, modelRef, callback) {
 function sendMessage(text, callback) {
     console.info("[Providers] sendMessage called with text: " + text.substring(0, 20) + "...");
 
-    if (!currentModel()) {
+    var selected = resolveInstance();
+    if (!selected) {
         console.error("[Providers] sendMessage: No current model. ModelKey: " + modelKey);
         callback(null, "No model selected");
         return;
     }
 
-    if (Context.isEnabled() && Context.shouldEngage()) {
+    if (!selected.instance.localAgent && Context.isEnabled() && Context.shouldEngage()) {
         console.info("[Providers] Smart context engaged, routing message through context orchestrator");
         return Context.orchestrate(text, callback);
     }
@@ -384,6 +391,10 @@ function sendMessageLegacy(text, callback) {
         return;
     }
     
+    if (instance.localAgent) {
+        return provider.sendChat(cModel.name, systemPrompt, text, callback);
+    }
+
     if (isStatefulProvider(instance.type)) {
         return sendStatefulMessage(text, cModel, instance, provider, callback);
     }

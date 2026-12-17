@@ -11,6 +11,16 @@ Column {
     width: parent.width
     spacing: Theme.spacingM
     
+    readonly property var providerTypes: ({
+        gemini: "Google Gemini",
+        anthropic: "Anthropic Claude",
+        openai: "OpenAI Compatible",
+        hermes: "Hermes Agent",
+        openclaw: "OpenClaw",
+        agy: "Antigravity CLI",
+        codex: "Codex CLI",
+        acp: "Local CLI (ACP)"
+    })
     property var providers: []
     property bool loaded: false
     
@@ -112,20 +122,23 @@ Column {
     
     function addProvider(type) {
         var newProviders = providers.slice();
-        var defaultName = type.charAt(0).toUpperCase() + type.slice(1);
-        if (type === "openai") defaultName = "OpenAI Compatible";
-        if (type === "hermes") defaultName = "Hermes Agent";
-        if (type === "openclaw") defaultName = "OpenClaw";
-        
+        var defaultName = type === "gemini" ? "Gemini" : type === "anthropic" ? "Anthropic" : providerTypes[type];
+
         var newProv = {
             id: "prov_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
-            type: type,
+            type: type === "agy" ? "acp" : type,
             name: "New " + defaultName,
             enabled: true,
             credential: ""
         };
         
-        if (type === "gemini") {
+        if (type === "codex") {
+            newProv.command = ["codex", "app-server"];
+        } else if (type === "agy") {
+            newProv.command = ["agy", "acp", "--sandbox"];
+        } else if (type === "acp") {
+            newProv.command = [];
+        } else if (type === "gemini") {
             newProv.useGrounding = false;
         } else if (type === "openai") {
             newProv.url = "https://api.openai.com";
@@ -194,20 +207,11 @@ Column {
         DDropdown {
             width: parent.width - btnAdd.width - Theme.spacingS
             text: "Provider Type"
-            currentValue: {
-                if (parent.selectedType === "gemini") return "Google Gemini";
-                if (parent.selectedType === "anthropic") return "Anthropic Claude";
-                if (parent.selectedType === "hermes") return "Hermes Agent";
-                if (parent.selectedType === "openclaw") return "OpenClaw";
-                return "OpenAI Compatible";
-            }
-            options: ["Google Gemini", "Anthropic Claude", "OpenAI Compatible", "Hermes Agent", "OpenClaw"]
+            currentValue: root.providerTypes[parent.selectedType]
+            options: Object.values(root.providerTypes)
             onValueChanged: newValue => {
-                if (newValue === "Google Gemini") parent.selectedType = "gemini";
-                else if (newValue === "Anthropic Claude") parent.selectedType = "anthropic";
-                else if (newValue === "Hermes Agent") parent.selectedType = "hermes";
-                else if (newValue === "OpenClaw") parent.selectedType = "openclaw";
-                else parent.selectedType = "openai";
+                var type = Object.keys(root.providerTypes).find(key => root.providerTypes[key] === newValue);
+                if (type) parent.selectedType = type;
             }
         }
 
@@ -240,6 +244,7 @@ Column {
             model: root.providers
             
             Column {
+                property bool isLocalAgent: modelData.type === "acp" || modelData.type === "codex"
                 property bool providerEnabled: modelData.enabled !== false
                 width: parent.width
                 spacing: Theme.spacingS
@@ -316,10 +321,48 @@ Column {
                     }
                 }
                 
+                StyledText {
+                    visible: isLocalAgent
+                    text: "Local command (JSON array of executable and arguments)"
+                    color: Theme.surfaceVariantText
+                    font.pixelSize: Theme.fontSizeSmall
+                }
+
+                DTextField {
+                    id: commandField
+                    visible: isLocalAgent
+                    width: parent.width
+                    text: modelData.command && modelData.command.length ? JSON.stringify(modelData.command) : ""
+                    placeholderText: '["/path/to/agent", "acp"]'
+                    property string validationError: ""
+                    onEditingFinished: {
+                        if (!root.loaded || !isLocalAgent) return;
+                        try {
+                            var args = JSON.parse(text);
+                            if (!Array.isArray(args) || !args.length || !args[0] || args.some(s => typeof s !== "string"))
+                                throw new Error();
+                            validationError = "";
+                            if (JSON.stringify(args) !== JSON.stringify(modelData.command))
+                                root.updateProvider(index, "command", args);
+                        } catch (e) {
+                            validationError = "Enter an executable and its arguments as a JSON array of strings.";
+                        }
+                    }
+                }
+
+                StyledText {
+                    visible: isLocalAgent && commandField.validationError !== ""
+                    text: commandField.validationError
+                    color: Theme.error
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                }
+
                 Row {
+                    visible: !isLocalAgent
                     width: parent.width
                     spacing: Theme.spacingS
-                    
+
                     property bool showKey: false
                     property bool isPassword: true
                     

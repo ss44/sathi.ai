@@ -88,6 +88,7 @@ Column {
             var entries = [{ display_name: "Main model (default)", id: "default" }];
             if (models) {
                 for (var i = 0; i < models.length; i++) {
+                    if (models[i].localAgent) continue;
                     entries.push({ display_name: models[i].display_name, id: models[i].id });
                 }
             }

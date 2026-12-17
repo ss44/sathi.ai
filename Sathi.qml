@@ -225,6 +225,8 @@ onNewMessage: (text, isError, metadata) => {
         ollamaUrl: pluginData.ollamaUrl || ""
         lmstudioUrl: pluginData.lmstudioUrl || ""
 
+        onLocalAgentError: (provider, reason) => ToastService.showError(provider, reason)
+
         onClearingModels: () => {
             console.debug("Clearing existing models before reload");
             availableAisModel.clear();
@@ -385,7 +387,12 @@ onNewMessage: (text, isError, metadata) => {
                     resizeGripSize: resizeGrip.gripSize
 
                     onProcessMessage: (message) => root.processMessage(message)
-                    onClearChat: () => backendChat.clearChat()
+                    onClearChat: () => {
+                        backendChat.abortCurrentRequest();
+                        root.isLoading = false;
+                        backendSettings.clearLocalSessions();
+                        backendChat.clearChat();
+                    }
                     onToggleSticky: () => root.popoutSticky = !root.popoutSticky
                     onCheckModelAvailability: () => root.checkModelAvailability()
                     onPendingInputTextChanged: root.pendingInputText = pendingInputText

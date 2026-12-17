@@ -1,0 +1,124 @@
+import QtTest
+import "../providers/acp.js" as Acp
+import "../providers/codexCli.js" as Codex
+import "../providers/providers.js" as Providers
+import "../chatHistory.js" as History
+
+TestCase {
+    name: "LocalAgents"
+
+    property var wire
+    property var agent
+    property var result
+
+    function init() {
+        result = null;
+        wire = {
+            workingDirectory: "/tmp",
+            request: function(method, params, done) { wire.last = {method: method, params: params, done: done}; },
+            send: function(message) { wire.sent = message; },
+            fail: function(reason) { wire.error = reason; },
+            unsupported: function(message) { wire.unsupportedId = message.id; }
+        };
+    }
+
+    function respond(method, value) {
+        compare(wire.last.method, method);
+        wire.last.done(value);
+    }
+
+    function remember(value, sessionId) { result = {value: value, id: sessionId}; }
+
+    function setupAcp() {
+        agent = Acp.connect(wire);
+        agent.initialize(() => {});
+        respond("initialize", {protocolVersion: 1, agentCapabilities: {loadSession: true}});
+    }
+
+    function chunk(id, text) {
+        agent.receive({method: "session/update", params: {sessionId: id,
+            update: {sessionUpdate: "agent_message_chunk", content: {type: "text", text: text}}}});
+    }
+
+    function test_acp_discovery_and_context() {
+        setupAcp();
+        agent.listModels(remember);
+        var options = [{category: "model", type: "select", id: "engine", currentValue: "a",
+            options: [{group: "models", options: [{name: "A", value: "a"}, {name: "B", value: "b"}]}]}];
+        respond("session/new", {sessionId: "one", configOptions: options});
+        compare(result.value[1].name, "b");
+        agent.chat("b", null, "instruction", "hello", remember);
+        compare(wire.last.params.configId, "engine");
+        options[0].currentValue = "b";
+        respond("session/set_config_option", {configOptions: options});
+        compare(wire.last.params.prompt[0].text, "instruction\n\nhello");
+        chunk("other", "ignore");
+        chunk("one", "first ");
+        chunk("one", "answer");
+        agent.receive({method: "session/request_permission", id: 5});
+        compare(wire.sent.result.outcome.outcome, "cancelled");
+        respond("session/prompt", {stopReason: "end_turn"});
+        compare(result.value, "first answer");
+        agent.chat("b", result.id, "instruction", "follow-up", remember);
+        compare(wire.last.params.sessionId, "one");
+        compare(wire.last.params.prompt[0].text, "follow-up");
+    }
+
+    function test_acp_load_does_not_echo_replayed_messages() {
+        setupAcp();
+        agent.chat("default", "saved", "", "hello", remember);
+        chunk("saved", "old answer");
+        respond("session/load", {});
+        chunk("saved", "new answer");
+        respond("session/prompt", {stopReason: "end_turn"});
+        compare(result.value, "new answer");
+        agent.listModels(remember);
+        respond("session/new", {sessionId: "unused"});
+        compare(result.value[0].display_name, "Agent default");
+    }
+
+    function test_codex_pagination_resume_and_completion() {
+        agent = Codex.connect(wire);
+        agent.initialize(() => {});
+        respond("initialize", {});
+        compare(wire.sent.method, "initialized");
+        agent.listModels(remember);
+        respond("model/list", {data: [{model: "a"}], nextCursor: "more"});
+        compare(wire.last.params.cursor, "more");
+        respond("model/list", {data: [{model: "b", displayName: "B"}]});
+        compare(result.value.length, 2);
+        agent.chat("b", "saved", "instructions", "question", remember);
+        compare(wire.last.params.sandbox, "read-only");
+        compare(wire.last.params.threadId, "saved");
+        respond("thread/resume", {thread: {id: "saved"}});
+        compare(wire.last.params.input[0].text, "question");
+        respond("turn/start", {turn: {id: "turn"}});
+        for (var phase of ["commentary", "final_answer"]) {
+            agent.receive({method: "item/completed", params: {threadId: "saved", turnId: "turn",
+                item: {type: "agentMessage", text: phase, phase: phase}}});
+        }
+        agent.receive({method: "turn/completed", params: {threadId: "saved", turn: {id: "turn", status: "completed"}}});
+        compare(result.value, "final_answer");
+        compare(result.id, "saved");
+    }
+
+    function test_local_route_skips_smart_context_and_preserves_history() {
+        History.setHistory([]);
+        Providers.clearProviders();
+        Providers.setSmartContext(true);
+        var local = {
+            listModels: cb => cb([{name: "a"}, {name: "b"}], null),
+            sendChat: (model, instructions, text, cb) => cb(text, null)
+        };
+        Providers.addCustomProvider("acp", "Example", "", null, false, "cli", "b", local);
+        Providers.fetchModelsForInstance("cli", models => compare(models[0].id, "cli|b"));
+        Providers.setModel("cli|b");
+        for (var i = 0; i < 10; i++) History.addMessage("user", "earlier");
+        Providers.sendMessage("follow-up", reply => compare(reply, "follow-up"));
+        compare(History.getHistory().length, 11);
+        Providers.sendRaw([], "cli|b", (reply, error) => verify(error.length > 0));
+        Providers.clearProviders();
+        Providers.setSmartContext(false);
+        History.setHistory([]);
+    }
+}
