@@ -58,7 +58,7 @@ Sign in through the CLI in a terminal, then add **Antigravity CLI** or **Codex C
 
 For another agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com/), choose **Local CLI (ACP)** and enter its executable and arguments as a JSON array, for example `["/opt/my-agent/bin/agent", "acp"]`. Sathi launches that array directly when the provider is enabled. An ACP agent that offers no model selector appears as **Agent default**.
 
-When a model offers reasoning controls, a **Thinking level** selector appears below the model picker. Sathi uses the CLI’s setting until you pick a level and remembers your choice per provider instance and model. A change applies to the next message in the same conversation.
+When a model offers reasoning controls, a **Thinking level** selector appears beside the model picker. Sathi uses the CLI’s setting until you pick a level and remembers your choice per provider instance and model. A change applies to the next message in the same conversation.
 
 Each provider instance and model has its own agent conversation. Follow-ups send only the new message. **Persist Chat History** lets Sathi save the session ID for the next launch. Codex can resume its threads, and ACP agents can resume when they support session loading. **Clear chat** starts fresh in Sathi. The CLI controls retention of its own transcripts.
 

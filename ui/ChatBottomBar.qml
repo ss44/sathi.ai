@@ -63,6 +63,8 @@ Column {
 
     Row {
         id: bottomModelSelectorRow
+        readonly property real selectorWidth: Math.max(0, width - btnSettings.width - rowBottomRowActions.width
+                                                       - spacing * (effortSelector.visible ? 3 : 2))
         x: columnBottomSection.leftInset
         width: parent.width - columnBottomSection.leftInset - columnBottomSection.rightInset
         height: Theme.buttonHeightXS
@@ -83,7 +85,7 @@ Column {
         AiSelector {
             id: cbModelSelector
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - btnSettings.width - rowBottomRowActions.width - (bottomModelSelectorRow.spacing * 2)
+            width: bottomModelSelectorRow.selectorWidth - (effortSelector.visible ? effortSelector.width : 0)
 
             maxPopupHeight: popoutHeight * 0.6
             model: availableAisModel
@@ -97,6 +99,27 @@ Column {
                     columnBottomSection.checkModelAvailability();
                 }
             }
+        }
+
+        AiSelector {
+            id: effortSelector
+            readonly property var levels: columnBottomSection.thinkingInfo?.levels || []
+            visible: levels.length > 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(112, Math.round(bottomModelSelectorRow.selectorWidth * 0.4))
+            maxPopupHeight: columnBottomSection.popoutHeight * 0.6
+            Accessible.name: "Thinking level"
+            text: "Thinking level"
+            openUpwards: true
+            options: levels.map(level => level.name)
+            optionValues: levels.map(level => level.value)
+            emptyText: "Agent default"
+            Binding {
+                target: effortSelector
+                property: "currentValue"
+                value: columnBottomSection.thinkingLevel || columnBottomSection.thinkingInfo?.current || ""
+            }
+            onValueChanged: value => columnBottomSection.thinkingLevelSelected(value)
         }
 
         Row {
@@ -139,25 +162,6 @@ Column {
                 }
             }
         }
-    }
-
-    DDropdown {
-        id: effortSelector
-        readonly property var levels: columnBottomSection.thinkingInfo?.levels || []
-        visible: levels.length > 0
-        width: bottomModelSelectorRow.width
-        x: bottomModelSelectorRow.x
-        text: "Thinking level"
-        openUpwards: true
-        options: levels.map(level => level.name)
-        optionValues: levels.map(level => level.value)
-        emptyText: "Agent default"
-        Binding {
-            target: effortSelector
-            property: "currentValue"
-            value: columnBottomSection.thinkingLevel || columnBottomSection.thinkingInfo?.current || ""
-        }
-        onValueChanged: value => columnBottomSection.thinkingLevelSelected(value)
     }
 
     StyledText {
