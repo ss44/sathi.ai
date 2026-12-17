@@ -5,6 +5,7 @@
 .import "hermes.js" as Hermes
 .import "openclaw.js" as OpenClaw
 .import "context.js" as Context
+.import "usage.js" as Usage
 .import "../chatHistory.js" as ChatHistory
 
 var ProviderRegistry = {
@@ -24,6 +25,22 @@ var customProviderInstances = {};
 
 // UI sink for smart context routing status (set by ChatBackendChat).
 var routingStatusSink = null;
+var usageSink = null;
+
+function setUsageSink(sink) {
+    usageSink = sink;
+}
+
+// Capture the dispatched model, including smart-context legs. Selection can change
+// before the response arrives, and settings may even replace the whole instance.
+function observeUsage(instance, model) {
+    return function(xhr) {
+        if (!usageSink || customProviderInstances[instance.id] !== instance) return;
+        var windows = Usage.fromHeaders(xhr, Date.now());
+        if (windows.length || xhr.status === 200 || xhr.status === 429)
+            usageSink(model.id, windows);
+    };
+}
 
 Context.init({
     sendRaw: sendRaw,
@@ -330,17 +347,13 @@ function sendRaw(messages, modelRef, callback) {
         return provider.sendChat(rest, systemContent, cb, {
             baseUrl: instance.url,
             apiKey: instance.credential,
-            model: model.name
+            model: model.name,
+            onHeaders: observeUsage(instance, model)
         });
-    } else if (instance.type === 'gemini') {
-        provider.setApiKey(instance.credential);
-        provider.setModel(model.name);
-        return provider.sendChat(rest, systemContent, cb);
-    } else {
-        provider.setApiKey(instance.credential);
-        provider.setModel(model.name);
-        return provider.sendChat(rest, systemContent, cb);
     }
+    provider.setApiKey(instance.credential);
+    provider.setModel(model.name);
+    return provider.sendChat(rest, systemContent, cb, {onHeaders: observeUsage(instance, model)});
 }
 
 function sendMessage(text, callback, effort) {
@@ -426,7 +439,8 @@ function sendMessageLegacy(text, callback, effort) {
         return provider.sendChat(ChatHistory.getHistory(), systemPrompt, cb, {
             baseUrl: instance.url,
             apiKey: instance.credential,
-            model: cModel.name
+            model: cModel.name,
+            onHeaders: observeUsage(instance, cModel)
         });
     } else if (instance.type === 'gemini') {
         provider.setModel(cModel.name);
@@ -434,13 +448,14 @@ function sendMessageLegacy(text, callback, effort) {
         return provider.sendChat(ChatHistory.getHistory(), systemPrompt, cb, {
             credential: instance.credential,
             useGrounding: instance.useGrounding,
-            model: cModel.name
+            model: cModel.name,
+            onHeaders: observeUsage(instance, cModel)
         });
     } else {
         provider.setApiKey(instance.credential);
         provider.setModel(cModel.name);
         console.info("[Providers] Calling sendChat on provider " + instance.type);
-        return provider.sendChat(ChatHistory.getHistory(), systemPrompt, cb);
+        return provider.sendChat(ChatHistory.getHistory(), systemPrompt, cb, {onHeaders: observeUsage(instance, cModel)});
     }
 }
 
@@ -450,6 +465,7 @@ function sendStatefulMessage(text, cModel, instance, provider, callback) {
             baseUrl: instance.url,
             apiKey: instance.credential,
             model: cModel.name,
+            onHeaders: observeUsage(instance, cModel),
             sessionId: ChatHistory.hermesSessionId(JSON.stringify([instance.id, Hermes.baseUrl(instance.url), cModel.name]))
         });
     }
@@ -469,7 +485,8 @@ function sendStatefulMessage(text, cModel, instance, provider, callback) {
     return provider.sendChat(text, sessionId, cb, {
         baseUrl: instance.url,
         apiKey: instance.credential,
-        model: cModel.name
+        model: cModel.name,
+        onHeaders: observeUsage(instance, cModel)
     });
 }
 

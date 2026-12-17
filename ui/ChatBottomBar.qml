@@ -6,11 +6,15 @@ import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
 import qs.Modals.Common
+import "../providers/usage.js" as Usage
 
 Column {
     id: columnBottomSection
 
     property var availableAisModel
+    property var usage: ({models: {}, accounts: {}})
+    property bool chatVisible: false
+    property double usageNow: Date.now()
     property var thinkingInfo
     property string thinkingLevel
     signal thinkingLevelSelected(string level)
@@ -25,6 +29,7 @@ Column {
     property string resizeCorner: "right"
     property real resizeGripSize: 0
 
+    signal refreshUsage()
     signal processMessage(string message)
     signal clearChat()
     signal toggleSticky()
@@ -33,6 +38,17 @@ Column {
     readonly property real resizeGripInset: Math.max(0, resizeGripSize - Theme.spacingL)
     readonly property real leftInset: resizeCorner === "left" ? resizeGripInset : 0
     readonly property real rightInset: resizeCorner === "right" ? resizeGripInset : 0
+
+    Timer {
+        interval: 1000
+        repeat: true
+        triggeredOnStart: true
+        running: columnBottomSection.chatVisible
+        onTriggered: columnBottomSection.usageNow = Date.now()
+    }
+    onUsageChanged: usageNow = Date.now()
+    onChatVisibleChanged: if (!chatVisible) usagePopup.close()
+    onVisibleChanged: if (!visible) usagePopup.close()
 
     function focusInput() {
         chatInput.forceActiveFocus();
@@ -121,12 +137,39 @@ Column {
 
     Row {
         id: bottomModelSelectorRow
-        readonly property real selectorWidth: Math.max(0, width - btnSettings.width - rowBottomRowActions.width
-                                                       - spacing * (effortSelector.visible ? 3 : 2))
+        readonly property real selectorWidth: Math.max(0, width - btnUsage.width - btnSettings.width - rowBottomRowActions.width
+                                                       - spacing * (effortSelector.visible ? 4 : 3))
         x: columnBottomSection.leftInset
         width: parent.width - columnBottomSection.leftInset - columnBottomSection.rightInset
         height: Theme.buttonHeightXS
         spacing: Theme.spacingS
+
+        DActionButton {
+            id: btnUsage
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property var quota: Usage.limiting(Usage.active(
+                Usage.windowsFor(columnBottomSection.usage, columnBottomSection.aiModel), columnBottomSection.usageNow))
+            tooltipText: Usage.tooltip(quota, columnBottomSection.usageNow)
+            Accessible.name: "Usage, " + tooltipText
+            onClicked: usagePopup.visible ? usagePopup.close() : usagePopup.open()
+
+            UsagePie {
+                anchors.centerIn: parent
+                width: btnUsage.iconSize
+                height: width
+                percent: btnUsage.quota?.percent ?? -1
+            }
+            UsagePopup {
+                id: usagePopup
+                models: columnBottomSection.availableAisModel
+                selectedId: columnBottomSection.aiModel
+                usage: columnBottomSection.usage
+                now: columnBottomSection.usageNow
+                maxHeight: columnBottomSection.popoutHeight * 0.6
+                width: Math.min(360, bottomModelSelectorRow.width)
+                onAboutToShow: columnBottomSection.refreshUsage()
+            }
+        }
 
         DActionButton {
             id: btnSettings

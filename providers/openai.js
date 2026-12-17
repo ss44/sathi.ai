@@ -109,5 +109,5 @@ function sendChat(history, systemPrompt, callback, config) {
         } else {
             callback(null, "No response content");
         }
-    }, data, headers);
+    }, data, headers, config && config.onHeaders);
 }

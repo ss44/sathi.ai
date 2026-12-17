@@ -86,9 +86,30 @@ full-recent-history behavior, so nothing ever blocks your chat.
 ## Usage
 
 1. Click the **Sathi** widget in your shelf/panel or trigger your custom shortcut.
-2. The bottom bar contains a quick-access settings icon, a clear-chat button, and a pin toggle.
+2. The bottom bar contains the **Usage** pie, Settings, Clear chat, and a pin toggle.
 3. Click the model label and select your preferred model.
 4. Type your message and press Enter!
+
+### Remaining usage
+
+Hover over the pie to the left of Settings for the selected model’s lowest remaining percentage and that limit’s reset time. Click it to see all active models and agents grouped by provider. Each quota window has its own pie. A colored empty circle means **0%**. A gray circle means **N/A**. The panel still opens when the selected model has no data.
+
+| Provider or tool | What Sathi can show |
+| --- | --- |
+| [OpenAI API](https://developers.openai.com/api/docs/guides/rate-limits) | Request, token and project-token rate limits from matching limit and remaining response headers. These short windows can expire within seconds. |
+| [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) | Request, combined token, input, output and priority limits where reported. Anthropic may round token counts. |
+| [Codex CLI](https://developers.openai.com/codex/app-server/) | Primary and secondary windows from the signed-in account’s app server. The default quota is shared across models. Other named limits appear separately, since their IDs may not identify a model. Some account types lack these readings. |
+| [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) | With the standard `agy acp` command, optionally with `--sandbox`, version 1.5.22 or newer can report percentages through `agy usage`. Sathi matches exact model names and the documented Gemini Flash/Pro and Claude/GPT groups. Unmatched groups appear separately. Count-only output, other formats, custom arguments and API-key sign-in may leave models at N/A. |
+| OpenAI-compatible endpoints, Ollama, LM Studio, Hermes and OpenClaw | Sathi reads recognized rate-limit headers when supplied by the server or gateway. Local deployments commonly omit them. |
+| [Gemini API](https://ai.google.dev/gemini-api/docs/rate-limits), Google Search grounding and [other ACP agents](https://agentclientprotocol.com/protocol/v1/schema#usageupdate) | The normal integrations provide no separate remaining quota for these tools. Gemini users can check AI Studio. ACP context size and cost do not measure account allowance. |
+
+HTTP readings come from ordinary chat and background replies, including rate-limit errors. Sathi never sends a test prompt or calculates remaining quota from message token counts. A 429 or a retry delay alone cannot establish 0%. Models that share a server limit may show different snapshots until each has received a response.
+
+CLI checks run while chat is visible, every two minutes and on opening Usage, with at least one minute between reads per running client. Codex also sends live updates. Readings stay in memory and expire at the reported reset or after five minutes, whichever comes first. A failed refresh can leave a recent reading visible until it expires. Sathi never assumes a reset restores 100%.
+
+#### Verifying remaining usage
+
+Run `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests` with Qt 6. The usage suite covers simulated headers and CLI replies, expiry, errors, switching providers and grouping 200 models. For a UI check, resize the widget to 350 pixels, enable a model with thinking levels, and open Usage. Check that both selectors stay clickable, scroll to the last provider, and press Escape to dismiss the panel. Switch between a model with a reported quota and one without to check the tooltip and pie.
 
 ## Troubleshooting
 
