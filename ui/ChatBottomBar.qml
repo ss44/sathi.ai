@@ -17,6 +17,7 @@ Column {
     property string aiModel
     property bool isModelAvailable
     property string pendingInputText
+    property bool showPinButton: true
     property bool popoutSticky
     property real popoutHeight
     property string pluginId
@@ -208,6 +209,7 @@ Column {
             DActionButton {
                 anchors.verticalCenter: parent.verticalCenter
 
+                visible: columnBottomSection.showPinButton
                 iconName: "push_pin"
                 tooltipText: columnBottomSection.popoutSticky ? "Unpin popout" : "Keep popout open"
 

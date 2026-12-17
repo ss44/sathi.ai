@@ -28,6 +28,8 @@ PluginComponent {
     property string systemPrompt: pluginData.systemPrompt || "You are a helpful assistant. Answer concisely. The chat client you are running in is small so keep answers brief. For context the current date is " + (new Date()).toDateString() + "." 
     property string pendingInputText: ""
     property string resizeCorner: pluginData.resizeCorner || "right"
+    readonly property bool useSlideout: pluginData.chatPresentation === "slideout"
+    property bool chatDetached: false
     property bool popoutSticky: false
     // Hack to find the PluginPopout instance since it's an internal child of PluginComponent
     // and we cannot modify PluginComponent source code.
@@ -109,13 +111,10 @@ PluginComponent {
     property ListModel availableAisModel: ListModel { }
     property bool isModelAvailable: true
 
-    // When trying to access the visibility of the popout from within other functions
-    // chatPopout.visible always returned false or something weird, not sure if thats a bug
-    // or intended but this workaround seems to do the trick.
-    QtObject {
-        id: internalProps
-        property bool isPopoutVisible: false
-    }
+    property bool popoutContentVisible: false
+    readonly property bool chatVisible: useSlideout
+        ? (slideoutLoader.item?.isVisible || windowLoader.item?.showing || false)
+        : (_popoutInstance?.shouldBeVisible ?? popoutContentVisible)
 
     Process {
         id: hiddenNotificationProcess
@@ -150,20 +149,8 @@ PluginComponent {
     }
 
     function showMessageAlertIfHidden(message) {
-        if (!pluginData.showMessageAlerts) {
+        if (!pluginData.showMessageAlerts || root.chatVisible)
             return;
-        }
-
-        var isVisible = false;
-        if (root._popoutInstance && "shouldBeVisible" in root._popoutInstance) {
-            isVisible = root._popoutInstance.shouldBeVisible;
-        } else {
-            isVisible = internalProps.isPopoutVisible;
-        }
-        
-        if (isVisible) {
-            return
-        }
 
         console.debug("Showing hidden message notification:", message)
         hiddenNotificationProcess.message = message
@@ -172,7 +159,7 @@ PluginComponent {
 
     ChatBackendChat {
         id: backendChat
-        persistChatHistory: pluginData.persistChatHistory
+        persistChatHistory: pluginData.persistChatHistory ?? false
 
         thinkingLevel: root.savedThinkingLevel
         model: root.aiModel
@@ -307,123 +294,177 @@ onNewMessage: (text, isError, metadata) => {
     }
 
     popoutContent: chatPopout
+    pillClickAction: useSlideout ? toggleSlideout : null
+
+    onUseSlideoutChanged: {
+        if (useSlideout)
+            closePopout();
+        else
+            chatDetached = false;
+    }
+
+    function toggleSlideout(x, y, width, section, screen) {
+        if (chatDetached) {
+            windowLoader.item.toggle();
+            return;
+        }
+        const panel = slideoutLoader.item;
+        panel.modelData = screen;
+        panel.toggle();
+    }
+
+    Loader {
+        id: slideoutLoader
+        active: root.useSlideout
+        sourceComponent: ChatSlideout {
+            savedWidth: root.pluginData.slideoutWidth || 480
+            triggerUsesOverlayLayer: LayerShell.envUsesOverlay("DMS_DANKBAR_LAYER", root.barConfig?.useOverlayLayer ?? false)
+            chatComponent: root.chatDetached ? null : chatContent
+            onWidthSelected: value => root.pluginService.savePluginData(root.pluginId, "slideoutWidth", value)
+            onDetachRequested: {
+                hide();
+                root.chatDetached = true;
+            }
+        }
+    }
+
+    Loader {
+        id: windowLoader
+        active: root.useSlideout && root.chatDetached
+        sourceComponent: ChatWindow {
+            chatComponent: chatContent
+            onDismissRequested: root.chatDetached = false
+            onDockRequested: {
+                root.chatDetached = false;
+                slideoutLoader.item.show();
+            }
+        }
+    }
 
     Component {
         id: chatPopout
         PopoutComponent {
             id: popoutColumn
-            showCloseButton: false
-
             onVisibleChanged: {
-                if (visible) {
-                    columnBottomSection.focusInput();
-                }
+                root.popoutContentVisible = visible;
+                if (visible)
+                    popoutChat.item?.focusInput();
+            }
 
-                internalProps.isPopoutVisible = visible;
-            }            
-
-            Item {
+            Loader {
+                id: popoutChat
+                active: !root.useSlideout
                 width: parent.width
-                height: root.popoutHeight - popoutColumn.headerHeight -
-                               popoutColumn.detailsHeight - Theme.spacingL
+                height: root.popoutHeight - popoutColumn.headerHeight - popoutColumn.detailsHeight - Theme.spacingL
+                sourceComponent: chatContent
+            }
+        }
+    }
 
+    Component {
+        id: chatContent
+        Item {
+            id: chatView
 
-                EmptyChatState {
-                    isVisible: availableAisModel.count === 0
+            function focusInput() {
+                columnBottomSection.focusInput();
+            }
+
+            EmptyChatState {
+                isVisible: availableAisModel.count === 0
+            }
+
+            Flickable {
+                id: flickable
+                visible: availableAisModel.count > 0
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: columnBottomSection.top
+                anchors.bottomMargin: Theme.spacingL
+                anchors.margins: Theme.spacingL
+
+                contentWidth: width
+                contentHeight: chatColumn.height
+                clip: true
+                flickableDirection: Flickable.VerticalFlick
+
+                function scrollToBottom() {
+                    if (contentHeight > height)
+                        contentY = contentHeight - height;
                 }
 
-                Flickable { 
-                    id: flickable
-                    visible: availableAisModel.count > 0
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: columnBottomSection.top
-                    anchors.bottomMargin: Theme.spacingL
-                    anchors.margins: Theme.spacingL
-                    
-                    contentWidth: width
-                    contentHeight: chatColumn.height
-                    clip: true
-                    flickableDirection: Flickable.VerticalFlick
+                Column {
+                    id: chatColumn
+                    width: parent.width
+                    spacing: Theme.spacingL
+                    padding: Theme.spacingL
 
-                    function scrollToBottom() {
-                        if (contentHeight > height)
-                            contentY = contentHeight - height;
-                    }
+                    onHeightChanged: flickable.scrollToBottom()
 
-                    Column {
-                        id: chatColumn
-                        width: parent.width
-                        spacing: Theme.spacingL
-                        padding: Theme.spacingL
-                        
-                        onHeightChanged: flickable.scrollToBottom()
-                        
-                        
-                        Repeater {
-                            model: root.chatModel
-                            delegate: ChatBubble {
-                                text: model.text
-                                isUser: model.isUser
-                                shouldAnimate: model.shouldAnimate
-                                isThinking: model.isThinking !== undefined ? model.isThinking : false
-                                thinkingStartTime: model.thinkingStartTime !== undefined ? model.thinkingStartTime : 0
-                                thinkingStatus: model.thinkingStatus !== undefined ? model.thinkingStatus : ""
-                                metadata: model.metadata !== undefined ? model.metadata : ({})
-                                showMessageDetails: pluginData.showMessageDetails === true
-                                width: chatColumn.width - (chatColumn.padding * 2)
-                                onAnimationCompleted: model.shouldAnimate = false
-                            }
+                    Repeater {
+                        model: root.chatModel
+                        delegate: ChatBubble {
+                            text: model.text
+                            isUser: model.isUser
+                            shouldAnimate: model.shouldAnimate
+                            isThinking: model.isThinking !== undefined ? model.isThinking : false
+                            thinkingStartTime: model.thinkingStartTime !== undefined ? model.thinkingStartTime : 0
+                            thinkingStatus: model.thinkingStatus !== undefined ? model.thinkingStatus : ""
+                            metadata: model.metadata !== undefined ? model.metadata : ({})
+                            showMessageDetails: pluginData.showMessageDetails === true
+                            width: chatColumn.width - (chatColumn.padding * 2)
+                            onAnimationCompleted: model.shouldAnimate = false
                         }
-
                     }
                 }
+            }
 
-                ChatBottomBar {
-                    id: columnBottomSection
-                    availableAisModel: root.availableAisModel
-                    aiModel: root.aiModel
-                    thinkingInfo: root.thinkingInfo
-                    thinkingLevel: root.thinkingLevel
-                    onThinkingLevelSelected: level => {
-                        var prefs = Object.assign({}, root.thinkingPreferences);
-                        prefs[root.aiModel] = level;
-                        root.pluginService.savePluginData(root.pluginId, "thinkingLevels", prefs);
-                    }
-                    isModelAvailable: root.isModelAvailable
-                    pendingInputText: root.pendingInputText
-                    popoutSticky: root.popoutSticky
-                    popoutHeight: root.popoutHeight
-                    pluginId: root.pluginId
-                    pluginService: root.pluginService
-                    resizeCorner: root.resizeCorner
-                    resizeGripSize: resizeGrip.gripSize
-
-                    onProcessMessage: (message) => root.processMessage(message)
-                    onClearChat: () => {
-                        backendChat.abortCurrentRequest();
-                        root.isLoading = false;
-                        backendSettings.clearLocalSessions();
-                        backendChat.clearChat();
-                    }
-                    onToggleSticky: () => root.popoutSticky = !root.popoutSticky
-                    onCheckModelAvailability: () => root.checkModelAvailability()
-                    onPendingInputTextChanged: root.pendingInputText = pendingInputText
-                    onAiModelChanged: root.aiModel = aiModel
+            ChatBottomBar {
+                id: columnBottomSection
+                availableAisModel: root.availableAisModel
+                aiModel: root.aiModel
+                thinkingInfo: root.thinkingInfo
+                thinkingLevel: root.thinkingLevel
+                onThinkingLevelSelected: level => {
+                    var prefs = Object.assign({}, root.thinkingPreferences);
+                    prefs[root.aiModel] = level;
+                    root.pluginService.savePluginData(root.pluginId, "thinkingLevels", prefs);
                 }
+                isModelAvailable: root.isModelAvailable
+                pendingInputText: root.pendingInputText
+                showPinButton: !root.useSlideout
+                popoutSticky: root.popoutSticky
+                popoutHeight: root.useSlideout ? chatView.height : root.popoutHeight
+                pluginId: root.pluginId
+                pluginService: root.pluginService
+                resizeCorner: root.resizeCorner
+                resizeGripSize: resizeGrip.visible ? resizeGrip.gripSize : 0
 
-                ResizeGrip {
-                    id: resizeGrip
-                    resizeCorner: root.resizeCorner
-                    popoutWidth: root.popoutWidth
-                    popoutHeight: root.popoutHeight
-                    pluginId: root.pluginId
-                    pluginService: root.pluginService
-
-                    onPopoutWidthChanged: root.popoutWidth = popoutWidth
-                    onPopoutHeightChanged: root.popoutHeight = popoutHeight
+                onProcessMessage: (message) => root.processMessage(message)
+                onClearChat: () => {
+                    backendChat.abortCurrentRequest();
+                    root.isLoading = false;
+                    backendSettings.clearLocalSessions();
+                    backendChat.clearChat();
                 }
+                onToggleSticky: () => root.popoutSticky = !root.popoutSticky
+                onCheckModelAvailability: () => root.checkModelAvailability()
+                onPendingInputTextChanged: root.pendingInputText = pendingInputText
+                onAiModelChanged: root.aiModel = aiModel
+            }
+
+            ResizeGrip {
+                id: resizeGrip
+                visible: !root.useSlideout
+                resizeCorner: root.resizeCorner
+                popoutWidth: root.popoutWidth
+                popoutHeight: root.popoutHeight
+                pluginId: root.pluginId
+                pluginService: root.pluginService
+
+                onPopoutWidthChanged: root.popoutWidth = popoutWidth
+                onPopoutHeightChanged: root.popoutHeight = popoutHeight
             }
         }
     }

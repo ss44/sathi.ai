@@ -29,9 +29,20 @@ PluginSettings {
     }
 
     SelectionSetting {
+        settingKey: "chatPresentation"
+        label: "Chat window"
+        description: "Choose how the bar icon opens Sathi."
+        options: [
+            { "label": "Popout", "value": "popout" },
+            { "label": "Slideout", "value": "slideout" }
+        ]
+        defaultValue: "popout"
+    }
+
+    SelectionSetting {
         settingKey: "resizeCorner"
         label: "Resize Corner"
-        description: "Choose which corner of the window should be used for resizing."
+        description: "Choose which corner of the popout should be used for resizing."
         options: [
             { "label": "Bottom Right", "value": "right" },
             { "label": "Bottom Left", "value": "left" }
@@ -69,7 +80,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "showMessageAlerts"
         label: "Show Message Alerts"
-        description: "Enable or disable message alerts when the chat popout is hidden."
+        description: "Enable or disable message alerts when the chat is hidden."
         defaultValue: false
     }
 
