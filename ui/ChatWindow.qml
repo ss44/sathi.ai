@@ -35,7 +35,15 @@ DmsWidgets.DFloatingWindow {
         id: header
         width: parent.width
         title: win.title
-        controls: windowControls
+        // DMS also uses canMaximize for edge resizing. Limit the override to the header.
+        controls: ({
+            targetWindow: win,
+            canMaximize: false,
+            canMinimize: windowControls.canMinimize,
+            tryMinimize: () => windowControls.tryMinimize(),
+            tryStartMove: () => windowControls.tryStartMove(),
+            tryToggleMaximize: () => windowControls.tryToggleMaximize()
+        })
         onCloseRequested: win.dismissRequested()
 
         DActionButton {

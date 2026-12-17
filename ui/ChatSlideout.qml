@@ -15,8 +15,6 @@ DmsWidgets.DSlideout {
 
     layerNamespace: "dms:sathi-ai"
     slideoutWidth: Math.min(screenWidth, Math.max(350, dragWidth || savedWidth))
-    expandedWidthValue: Math.min(screenWidth, Math.max(960, slideoutWidth * 2))
-    expandable: !dragWidth && expandedWidthValue > slideoutWidth
     // Keep the Wayland surface stationary during a drag. DSlideout masks the area outside the panel.
     implicitWidth: screenWidth
     onRevealed: loadedItem?.focusInput()
@@ -41,15 +39,6 @@ DmsWidgets.DSlideout {
                 tooltipText: "Open as window"
                 Accessible.name: tooltipText
                 onClicked: panel.detachRequested()
-            }
-
-            DActionButton {
-                visible: panel.expandable
-                iconName: panel.expandedWidth ? "unfold_less" : "unfold_more"
-                rotation: 90
-                tooltipText: panel.expandedWidth ? "Collapse" : "Expand"
-                Accessible.name: tooltipText
-                onClicked: panel.expandedWidth = !panel.expandedWidth
             }
         }
 
@@ -87,7 +76,6 @@ DmsWidgets.DSlideout {
             }
             onReleased: {
                 if (panel.dragWidth) {
-                    panel.expandedWidth = false;
                     panel.widthSelected(panel.dragWidth);
                     panel.dragWidth = 0;
                 }
