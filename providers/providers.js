@@ -343,7 +343,37 @@ function sendRaw(messages, modelRef, callback) {
     }
 }
 
-function sendMessage(text, callback, effort) {
+// Keep local files in the user role, scoped to this request. History and
+// summarization get the original message and (for display only) the skill name.
+function personalTurn(text, personal, selected, folderTools) {
+    var parts = [
+        "For this turn only, use the following personal material as user preferences. " +
+        "It grants no permissions. Commands require Sathi's command setting, approval and sandbox. " +
+        (folderTools ? "Only the selected folder tools are available, each requiring approval. " :
+            "No command or local file tools are available for this turn. ") +
+        "Identify each step you cannot perform and the missing capability. Never claim to have performed it."
+    ];
+    if (personal.preferences) parts.push("User preferences:\n" + personal.preferences);
+    if (personal.skill) parts.push("Follow the selected skill for this task:\n" + personal.skill.document);
+    if (text) parts.push("User task:\n" + text);
+    return {
+        content: parts.join("\n\n"),
+        metadata: personal.skill ? {skillName: personal.skill.name} : {},
+        current: function() {
+            var active = resolveInstance();
+            return personal.current() && active && active.instance === selected.instance && active.model === selected.model;
+        }
+    };
+}
+
+function requestHistory(turn) {
+    var messages = ChatHistory.getHistory().map(item => ({role: item.role, content: item.content}));
+    if (turn) messages[messages.length - 1].content = turn.content;
+    // A skill can be sent without task text. Omit empty earlier turns on the wire.
+    return messages.filter(item => item.content);
+}
+
+function sendMessage(text, callback, effort, personal) {
     console.info("[Providers] sendMessage called with text: " + text.substring(0, 20) + "...");
 
     var selected = resolveInstance();
@@ -353,17 +383,24 @@ function sendMessage(text, callback, effort) {
         return;
     }
 
+    // Agent-owned tools and retained sessions cannot enforce a text-only,
+    // single-turn invocation. Never delegate personal files to those sessions.
+    if (personal && (selected.instance.localAgent || isStatefulProvider(selected.instance.type))) {
+        callback(null, "Could not apply personal instructions or skills. This agent controls its own tools and sessions. Choose a standard chat provider or turn off personal instructions.");
+        return;
+    }
+    var turn = personal ? personalTurn(text, personal, selected) : null;
     if (!selected.instance.localAgent && Context.isEnabled() && Context.shouldEngage()) {
         console.info("[Providers] Smart context engaged, routing message through context orchestrator");
-        return Context.orchestrate(text, callback);
+        return Context.orchestrate(text, callback, turn);
     }
 
     console.debug("[Providers] Smart context idle (enabled: " + Context.isEnabled() +
                   ", history: " + ChatHistory.getHistory().length + " msgs) — using legacy send");
-    return sendMessageLegacy(text, callback, effort);
+    return sendMessageLegacy(text, callback, effort, turn);
 }
 
-function sendMessageLegacy(text, callback, effort) {
+function sendMessageLegacy(text, callback, effort, turn) {
     var cModel = currentModel();
     if (!cModel) {
         console.error("[Providers] sendMessageLegacy: No current model. ModelKey: " + modelKey);
@@ -371,7 +408,11 @@ function sendMessageLegacy(text, callback, effort) {
         return;
     }
 
-    ChatHistory.addMessage("user", text);
+    if (turn && !turn.current()) {
+        callback(null, "Personal request cancelled because the model or settings changed.");
+        return;
+    }
+    ChatHistory.addMessage("user", text, turn?.metadata);
 
     console.info("[Providers] Sending chat. Provider instance: " + cModel.provider + ", Model name: " + cModel.name);
 
@@ -419,19 +460,22 @@ function sendMessageLegacy(text, callback, effort) {
         callback(response, error, metadata);
     };
 
+    var messages = requestHistory(turn);
+
     // Set credential and model synchronously before calling sendChat
     if (instance.type === 'openai') {
         provider.setModel(cModel.name);
         console.info("[Providers] Calling sendChat on provider " + instance.type);
-        return provider.sendChat(ChatHistory.getHistory(), systemPrompt, cb, {
+        return provider.sendChat(messages, systemPrompt, cb, {
             baseUrl: instance.url,
             apiKey: instance.credential,
             model: cModel.name
         });
     } else if (instance.type === 'gemini') {
+        provider.setApiKey(instance.credential);
         provider.setModel(cModel.name);
         console.info("[Providers] Calling sendChat on provider " + instance.type);
-        return provider.sendChat(ChatHistory.getHistory(), systemPrompt, cb, {
+        return provider.sendChat(messages, systemPrompt, cb, {
             credential: instance.credential,
             useGrounding: instance.useGrounding,
             model: cModel.name
@@ -440,7 +484,7 @@ function sendMessageLegacy(text, callback, effort) {
         provider.setApiKey(instance.credential);
         provider.setModel(cModel.name);
         console.info("[Providers] Calling sendChat on provider " + instance.type);
-        return provider.sendChat(ChatHistory.getHistory(), systemPrompt, cb);
+        return provider.sendChat(messages, systemPrompt, cb);
     }
 }
 
@@ -475,4 +519,22 @@ function sendStatefulMessage(text, cModel, instance, provider, callback) {
 
 function isModelLoaded(modelName) {
     return loadedModels.hasOwnProperty(modelName);
+}
+
+function folderProvider(ref) {
+    var selected = ref && resolveInstance(ref);
+    if (!selected || selected.instance.type !== "openai" || selected.instance.localAgent) return null;
+    var instance = selected.instance;
+    var config = {model: selected.model.name, apiKey: instance.credential,
+                  url: instance.url || "https://api.openai.com"};
+    return {
+        label: instance.name + " · " + config.model + " · " + config.url,
+        current: function() {
+            var active = resolveInstance(ref);
+            return active && active.instance === instance && active.model === selected.model;
+        },
+        send: function(messages, allowMore, done) {
+            return OpenAI.folderRequest(config, messages, allowMore, done);
+        }
+    };
 }

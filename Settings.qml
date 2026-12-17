@@ -28,6 +28,13 @@ PluginSettings {
         defaultValue: "You are a helpful assistant. Answer concisely. The chat client you are running in is small so keep answers brief." 
     }
 
+    ToggleSetting {
+        settingKey: "usePersonalAgents"
+        label: "Use personal instructions and skills from ~/.agents"
+        description: "Sathi reads local instructions and sends them and any skill you select with /skills to the active model. Browsing stays local. Requires Python 3."
+        defaultValue: false
+    }
+
     SelectionSetting {
         settingKey: "chatPresentation"
         label: "Chat window"
@@ -70,6 +77,13 @@ PluginSettings {
         settingKey: "smartContext"
         label: "Smarter Context"
         description: "Organizes older chat turns into summarized context buckets. The AI is asked which buckets it needs instead of always sending the full history, cutting token usage on long chats."
+        defaultValue: false
+    }
+
+    ToggleSetting {
+        settingKey: "allowCommandTools"
+        label: "Allow Sathi command tools"
+        description: "Choose a folder in chat and approve each read-only listing or size report before sharing it with an OpenAI-compatible model. Requires the Linux sandbox runner."
         defaultValue: false
     }
 
