@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import QtQuick.Templates as T
 import Quickshell
 import qs.Common
@@ -66,13 +67,33 @@ Column {
             Accessible.name: selector.text + ", " + text
 
             contentItem: StyledText {
+                id: label
                 text: labelButton.text
                 font.pixelSize: Theme.fontSizeMedium
-                font.underline: labelButton.hovered || labelButton.visualFocus
                 color: labelButton.hovered || labelButton.visualFocus ? Theme.primary : Theme.surfaceText
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.NoWrap
                 elide: Text.ElideRight
+
+                Shape {
+                    id: underline
+                    width: Math.min(label.contentWidth, label.width)
+                    height: 1
+                    x: label.effectiveHorizontalAlignment === Text.AlignRight ? label.width - width : 0
+                    y: Math.ceil((label.height + label.contentHeight) / 2)
+                    opacity: labelButton.hovered || labelButton.visualFocus ? 1 : 0.6
+
+                    ShapePath {
+                        strokeColor: label.color
+                        strokeWidth: 1
+                        strokeStyle: ShapePath.DashLine
+                        dashPattern: [3, 2]
+                        capStyle: ShapePath.FlatCap
+                        startX: 0
+                        startY: 0.5
+                        PathLine { x: underline.width; y: 0.5 }
+                    }
+                }
             }
 
             HoverHandler { cursorShape: Qt.PointingHandCursor }
