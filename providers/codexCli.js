@@ -7,7 +7,14 @@ function connect(wire) {
 
     function listPage(cursor, entries, done) {
         wire.request("model/list", {cursor: cursor}, result => {
-            result.data.forEach(item => entries.push({name: item.model, display_name: item.displayName || item.model}));
+            result.data.forEach(item => {
+                var levels = (item.supportedReasoningEfforts || []).map(option => {
+                    var value = option.reasoningEffort;
+                    return {value: value, name: value.charAt(0).toUpperCase() + value.slice(1)};
+                });
+                entries.push({name: item.model, display_name: item.displayName || item.model,
+                    thinking: {levels: levels, current: item.defaultReasoningEffort || ""}});
+            });
             if (result.nextCursor) listPage(result.nextCursor, entries, done);
             else done(entries);
         });
@@ -21,11 +28,13 @@ function connect(wire) {
             });
         },
         listModels: function(done) { listPage(null, [], done); },
-        chat: function(model, previousId, instructions, text, done) {
+        chat: function(model, previousId, instructions, text, done, effort) {
             function start() {
                 messages = [];
                 finish = done;
-                wire.request("turn/start", {threadId: threadId, input: [{type: "text", text: text}]}, result => {
+                var params = {threadId: threadId, input: [{type: "text", text: text}]};
+                if (effort) params.effort = effort;
+                wire.request("turn/start", params, result => {
                     turnId = result.turn.id;
                 });
             }

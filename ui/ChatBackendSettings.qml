@@ -13,6 +13,29 @@ Item {
     property string lmstudioUrl: ""
     property string anthropicApiKey: ""
 
+    property string selectedModel: ""
+    property var thinkingInfo: null
+    property var _inspectedModel: null
+    property var _stopInspection: null
+
+    onSelectedModelChanged: refreshThinking()
+    Component.onDestruction: if (_stopInspection) _stopInspection()
+
+    function refreshThinking() {
+        var selected = selectedModel ? Providers.resolveInstance(selectedModel) : null;
+        var model = selected && selected.model;
+        if (model === _inspectedModel) return;
+        _inspectedModel = model;
+        if (_stopInspection) _stopInspection();
+        _stopInspection = null;
+        thinkingInfo = null;
+        if (selected && selected.instance.localAgent) {
+            _stopInspection = selected.instance.localAgent.thinkingForModel(model.name, info => {
+                if (model === _inspectedModel) thinkingInfo = info;
+            });
+        }
+    }
+
     signal newModels(string modelData)
     signal clearingModels()
     signal localAgentError(string provider, string reason)
@@ -50,6 +73,7 @@ Item {
         
         console.info("[ChatBackendSettings] Debounced doLoadProviders triggered. Settings changed.");
         Providers.clearProviders();
+        refreshThinking();
         clearingModels();
         
         let hasCustom = customProviders && customProviders.length > 0;
@@ -100,6 +124,7 @@ Item {
     }
 
     function processModels (models, error) {
+        refreshThinking();
         if (models) {
             newModels(JSON.stringify(models));
         } else {

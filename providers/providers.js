@@ -343,7 +343,7 @@ function sendRaw(messages, modelRef, callback) {
     }
 }
 
-function sendMessage(text, callback) {
+function sendMessage(text, callback, effort) {
     console.info("[Providers] sendMessage called with text: " + text.substring(0, 20) + "...");
 
     var selected = resolveInstance();
@@ -360,10 +360,10 @@ function sendMessage(text, callback) {
 
     console.debug("[Providers] Smart context idle (enabled: " + Context.isEnabled() +
                   ", history: " + ChatHistory.getHistory().length + " msgs) — using legacy send");
-    return sendMessageLegacy(text, callback);
+    return sendMessageLegacy(text, callback, effort);
 }
 
-function sendMessageLegacy(text, callback) {
+function sendMessageLegacy(text, callback, effort) {
     var cModel = currentModel();
     if (!cModel) {
         console.error("[Providers] sendMessageLegacy: No current model. ModelKey: " + modelKey);
@@ -392,7 +392,7 @@ function sendMessageLegacy(text, callback) {
     }
     
     if (instance.localAgent) {
-        return provider.sendChat(cModel.name, systemPrompt, text, callback);
+        return provider.sendChat(cModel.name, systemPrompt, text, callback, effort);
     }
 
     if (isStatefulProvider(instance.type)) {

@@ -9,6 +9,9 @@ Column {
     id: columnBottomSection
 
     property var availableAisModel
+    property var thinkingInfo
+    property string thinkingLevel
+    signal thinkingLevelSelected(string level)
     property string aiModel
     property bool isModelAvailable
     property string pendingInputText
@@ -136,6 +139,25 @@ Column {
                 }
             }
         }
+    }
+
+    DDropdown {
+        id: effortSelector
+        readonly property var levels: columnBottomSection.thinkingInfo?.levels || []
+        visible: levels.length > 0
+        width: bottomModelSelectorRow.width
+        x: bottomModelSelectorRow.x
+        text: "Thinking level"
+        openUpwards: true
+        options: levels.map(level => level.name)
+        optionValues: levels.map(level => level.value)
+        emptyText: "Agent default"
+        Binding {
+            target: effortSelector
+            property: "currentValue"
+            value: columnBottomSection.thinkingLevel || columnBottomSection.thinkingInfo?.current || ""
+        }
+        onValueChanged: value => columnBottomSection.thinkingLevelSelected(value)
     }
 
     StyledText {

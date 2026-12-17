@@ -19,6 +19,11 @@ PluginComponent {
     property var displayText: "✨"
     property bool isLoading: false
     property string aiModel: pluginData.aiModel || ""
+    readonly property var thinkingPreferences: pluginData.thinkingLevels || ({})
+    readonly property string savedThinkingLevel: thinkingPreferences[aiModel] || ""
+    readonly property var thinkingInfo: backendSettings.thinkingInfo
+    readonly property string thinkingLevel: thinkingInfo && thinkingInfo.levels.some(level => level.value === savedThinkingLevel)
+                                          ? savedThinkingLevel : ""
     property bool useGrounding: true
     property string systemPrompt: pluginData.systemPrompt || "You are a helpful assistant. Answer concisely. The chat client you are running in is small so keep answers brief. For context the current date is " + (new Date()).toDateString() + "." 
     property string pendingInputText: ""
@@ -169,6 +174,7 @@ PluginComponent {
         id: backendChat
         persistChatHistory: pluginData.persistChatHistory
 
+        thinkingLevel: root.savedThinkingLevel
         model: root.aiModel
         useGrounding: root.useGrounding
         systemPrompt: root.systemPrompt
@@ -218,6 +224,7 @@ onNewMessage: (text, isError, metadata) => {
 
     ChatBackendSettings {
         id: backendSettings
+        selectedModel: root.aiModel
         customProviders: pluginData.customProviders || []
         geminiApiKey: pluginData.geminiApiKey || ""
         openaiApiKey: pluginData.openaiApiKey || ""
@@ -377,6 +384,13 @@ onNewMessage: (text, isError, metadata) => {
                     id: columnBottomSection
                     availableAisModel: root.availableAisModel
                     aiModel: root.aiModel
+                    thinkingInfo: root.thinkingInfo
+                    thinkingLevel: root.thinkingLevel
+                    onThinkingLevelSelected: level => {
+                        var prefs = Object.assign({}, root.thinkingPreferences);
+                        prefs[root.aiModel] = level;
+                        root.pluginService.savePluginData(root.pluginId, "thinkingLevels", prefs);
+                    }
                     isModelAvailable: root.isModelAvailable
                     pendingInputText: root.pendingInputText
                     popoutSticky: root.popoutSticky

@@ -79,7 +79,7 @@ Item {
 
         // The registry annotates and filters models for each provider instance.
         function copyCatalog() {
-            return catalog && catalog.map(model => Object.assign({}, model));
+            return catalog && catalog.map(model => ({name: model.name, display_name: model.display_name}));
         }
 
         return {
@@ -100,10 +100,48 @@ Item {
                     callbacks.forEach(cb => cb(copyCatalog(), error));
                 });
             },
-            sendChat: function(model, instructions, text, callback) {
+            thinkingForModel: function(model, callback) {
+                var entry = catalog && catalog.find(item => item.name === model);
+                if (!entry || entry.thinking) {
+                    callback(entry && entry.thinking);
+                    return null;
+                }
+                // ACP capabilities can change with the model. Inspect in a separate
+                // session so switching the picker cannot reconfigure an active chat.
+                var probe = factory.createObject(root, {command: provider.command, isCodex: false});
+                function stop() {
+                    if (!probe) return;
+                    var connection = probe;
+                    probe = null;
+                    connection.deadline.stop();
+                    connection.running = false;
+                    connection.destroy();
+                }
+                probe.failed.connect(reason => {
+                    if (!probe) return;
+                    stop();
+                    console.warn("[LocalAgents] Thinking level discovery failed:", reason);
+                    callback(null);
+                });
+                probe.open(() => {
+                    if (!probe) return;
+                    probe.adapter.inspectThinking(model, info => {
+                        if (!probe) return;
+                        entry.thinking = info;
+                        stop();
+                        callback(info);
+                    });
+                });
+                return stop;
+            },
+            sendChat: function(model, instructions, text, callback, effort) {
+                if (effort && provider.type === "codex") {
+                    var entry = catalog && catalog.find(item => item.name === model);
+                    if (!entry || !entry.thinking.levels.some(level => level.value === effort)) effort = "";
+                }
                 var scope = JSON.stringify([provider.id || provider.name, key, model]);
                 var previous = ChatHistory.getSessionForInstance(scope);
-                return run((agent, done) => agent.chat(model, previous, instructions, text, done), 300000,
+                return run((agent, done) => agent.chat(model, previous, instructions, text, done, effort), 300000,
                     (reply, error, sessionId) => {
                         if (sessionId) ChatHistory.setSessionForInstance(scope, sessionId);
                         callback(reply, error || (reply ? null : "The agent returned no text."), {});

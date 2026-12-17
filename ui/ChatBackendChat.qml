@@ -9,6 +9,7 @@ Item {
     property int maxHistory: 20
 
     property bool running: false
+    property string thinkingLevel: ""
     property string model: ""
     property bool useGrounding: false
     property string systemPrompt: ""
@@ -93,6 +94,7 @@ Item {
     function sendMessage(text) {
         root.currentRequestId = root.currentRequestId + 1;
         var reqId = root.currentRequestId;
+        if (model) Providers.setModel(model);
         var req = Providers.sendMessage(text, function(response, error, metadata) {
             if (reqId !== root.currentRequestId) {
                 console.debug("Ignoring response from aborted request. reqId: " + reqId + " current: " + root.currentRequestId);
@@ -111,7 +113,7 @@ Item {
                 }
                 newMessage(response, false, metadata);
             }
-        });
+        }, thinkingLevel);
         root.currentRequest = req;
     }
 
