@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Templates as T
 import Quickshell
 import qs.Common
 import qs.Services
@@ -47,6 +48,41 @@ Column {
     spacing: Theme.spacingM
     width: parent.width
 
+    component ChatSelector: AiSelector {
+        id: selector
+        showTrigger: false
+        implicitHeight: triggerHeight
+        popupAnchorItem: labelButton
+        focusReturnTarget: labelButton
+        popupWidth: 0
+
+        T.Button {
+            id: labelButton
+            anchors.fill: parent
+            focusPolicy: Qt.StrongFocus
+            hoverEnabled: true
+            text: selector.currentValue ? selector.labelOf(selector.currentValue) : selector.emptyText
+            Accessible.role: Accessible.ComboBox
+            Accessible.name: selector.text + ", " + text
+
+            contentItem: StyledText {
+                text: labelButton.text
+                font.pixelSize: Theme.fontSizeMedium
+                font.underline: labelButton.hovered || labelButton.visualFocus
+                color: labelButton.hovered || labelButton.visualFocus ? Theme.primary : Theme.surfaceText
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.NoWrap
+                elide: Text.ElideRight
+            }
+
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            onClicked: selector.openDropdownMenu()
+            Keys.onDownPressed: selector.showDropdownMenu()
+            Keys.onReturnPressed: selector.openDropdownMenu()
+            Keys.onEnterPressed: selector.openDropdownMenu()
+        }
+    }
+
     ChatInput {
         id: chatInput
         width: parent.width
@@ -82,8 +118,9 @@ Column {
             }
         }
 
-        AiSelector {
+        ChatSelector {
             id: cbModelSelector
+            text: "Model"
             anchors.verticalCenter: parent.verticalCenter
             width: bottomModelSelectorRow.selectorWidth - (effortSelector.visible ? effortSelector.width : 0)
 
@@ -101,14 +138,13 @@ Column {
             }
         }
 
-        AiSelector {
+        ChatSelector {
             id: effortSelector
             readonly property var levels: columnBottomSection.thinkingInfo?.levels || []
             visible: levels.length > 0
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(112, Math.round(bottomModelSelectorRow.selectorWidth * 0.4))
             maxPopupHeight: columnBottomSection.popoutHeight * 0.6
-            Accessible.name: "Thinking level"
             text: "Thinking level"
             openUpwards: true
             options: levels.map(level => level.name)
