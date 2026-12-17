@@ -77,5 +77,5 @@ function sendChat(text, sessionId, callback, config) {
         } else {
             callback(null, "No response content", null);
         }
-    }, data, headers);
+    }, data, headers, config && config.onHeaders);
 }

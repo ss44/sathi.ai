@@ -1,9 +1,17 @@
 .pragma library
 
-function request(method, url, callback, data, headers) {
+function request(method, url, callback, data, headers, onHeaders) {
     var xhr = new XMLHttpRequest();
     xhr.onreadystatechange = function() {
         if (xhr.readyState === XMLHttpRequest.DONE) {
+            // Rate-limit headers may also accompany errors (especially 429).
+            if (onHeaders && xhr.status) {
+                try {
+                    onHeaders(xhr);
+                } catch (e) {
+                    console.warn("[HttpClient] Could not read usage headers");
+                }
+            }
             if (xhr.status === 200) {
                 try {
                     var response = JSON.parse(xhr.responseText);

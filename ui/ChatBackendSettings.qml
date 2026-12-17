@@ -13,13 +13,23 @@ Item {
     property string lmstudioUrl: ""
     property string anthropicApiKey: ""
 
+    property bool chatVisible: false
+    property var modelUsage: Object.create(null)
+    property var accountUsage: Object.create(null)
+    readonly property var usage: ({models: modelUsage, accounts: accountUsage})
+
+    function refreshUsage() { localAgents.refreshUsage(); }
+
     property string selectedModel: ""
     property var thinkingInfo: null
     property var _inspectedModel: null
     property var _stopInspection: null
 
     onSelectedModelChanged: refreshThinking()
-    Component.onDestruction: if (_stopInspection) _stopInspection()
+    Component.onDestruction: {
+        Providers.setUsageSink(null);
+        if (_stopInspection) _stopInspection();
+    }
 
     function refreshThinking() {
         var selected = selectedModel ? Providers.resolveInstance(selectedModel) : null;
@@ -40,7 +50,14 @@ Item {
     signal clearingModels()
     signal localAgentError(string provider, string reason)
 
-    LocalAgents { id: localAgents }
+    LocalAgents {
+        id: localAgents
+        usageVisible: root.chatVisible
+        onUsageReported: (id, buckets) => {
+            root.accountUsage[id] = buckets;
+            root.accountUsageChanged();
+        }
+    }
     
     property string _lastHash: ""
     
@@ -60,6 +77,10 @@ Item {
     onAnthropicApiKeyChanged: loadTimer.restart()
     
     Component.onCompleted: {
+        Providers.setUsageSink((id, windows) => {
+            root.modelUsage[id] = windows;
+            root.modelUsageChanged();
+        });
         loadTimer.restart();
     }
     
@@ -73,6 +94,8 @@ Item {
         
         console.info("[ChatBackendSettings] Debounced doLoadProviders triggered. Settings changed.");
         Providers.clearProviders();
+        modelUsage = Object.create(null);
+        accountUsage = Object.create(null);
         refreshThinking();
         clearingModels();
         
