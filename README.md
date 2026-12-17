@@ -17,6 +17,30 @@ https://github.com/user-attachments/assets/0e90c1ff-e7d1-4b15-98a0-434727c99665
 - 🎭 **Context Control**: Customize the System Prompt to define the AI's persona.
 - 📌 **Pin to Top**: Keep the chat visible while you work. You can still use other apps underneath it.
 
+## Personal instructions and skills
+
+**Use personal instructions and skills from `~/.agents`** is off by default. This option requires Python 3 and works with OpenAI-compatible, Gemini and Anthropic chat models. Sathi blocks personal files for CLI agents, Hermes and OpenClaw because they control their own tools and retain their own sessions.
+
+When enabled, Sathi reads `~/.agents/AGENTS.md` each time you send a message. If it is absent, Sathi tries `~/.agents/agent.md`. The active model receives these preferences in the user message. Missing or unreadable preferences do not prevent chat or skill discovery.
+
+Type `/skills` at the start of the composer and add a space and search terms to filter by name or description. Click a skill or use ↑ and ↓ followed by Enter. Escape dismisses the list. Select the chip to remove it, or add task details and press **Send** or Enter to use it once. Turning the setting off clears the selection and stops including personal files in future requests.
+
+Install each skill in its own directory. For example, save this as `~/.agents/skills/proofread/SKILL.md`.
+
+```markdown
+---
+name: proofread
+description: Check the draft for grammar and clarity
+---
+Return a corrected draft followed by a short explanation of the edits.
+```
+
+Use UTF-8 files up to 256 KiB. The reader skips symlinks, including linked directories, and skills without a name, description and body. It accepts plain or quoted names and descriptions and indented block descriptions.
+
+Browsing stays local. On Send, Sathi reads only the preferences and the selected skill file. The skill name appears in chat. Sathi keeps file contents out of saved messages and background summaries, though a model may quote them in its answer. The provider's retention policy applies to submitted content.
+
+Skills grant no permissions. A skill can request the folder commands below only when you enable them and select a folder. Each operation still requires approval and runs in the sandbox. Sathi never runs scripts from a skill directory.
+
 ## Optional folder commands
 
 **Allow Sathi command tools** is off by default, including after an upgrade. Only the **OpenAI Compatible** adapter supports Sathi-managed commands. Choose a model and endpoint that implement Chat Completions function calls and tool messages. Gemini and Anthropic still use ordinary chat. Codex CLI, Antigravity and other ACP agents, Hermes and OpenClaw manage their own tools and permissions. This switch neither grants nor revokes their permissions.

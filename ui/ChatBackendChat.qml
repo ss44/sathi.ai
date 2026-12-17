@@ -6,6 +6,10 @@ import "../chatHistory.js" as ChatHistory
 Item {
     id: root
 
+    property bool personalEnabled: false
+    onPersonalEnabledChanged: {
+        if (!personalEnabled && commands?.turn?.personal) commands.cancel();
+    }
     property bool allowCommandTools: false
     property alias commands: commands
     property bool supportsCommands: false
@@ -114,15 +118,20 @@ Item {
         }
     }
 
-    function sendMessage(text) {
+    function sendMessage(text, personal) {
         root.currentRequestId = root.currentRequestId + 1;
         var reqId = root.currentRequestId;
         if (model) Providers.setModel(model);
+        if (personal && (!personalEnabled || !personal.current())) {
+            newMessage("Personal request cancelled because the model or settings changed.", true, {});
+            return;
+        }
         if (commands.allowed && commands.ready && commands.identity) {
             var provider = Providers.folderProvider(model);
             if (provider) {
-                ChatHistory.addMessage("user", text);
-                commands.begin(provider, systemPrompt, ChatHistory.getHistory());
+                const turn = personal ? Providers.personalTurn(text, personal, Providers.resolveInstance(model), true) : null;
+                ChatHistory.addMessage("user", text, turn?.metadata);
+                commands.begin(provider, systemPrompt, Providers.requestHistory(turn), turn);
                 return;
             }
         }
@@ -144,7 +153,7 @@ Item {
                 }
                 newMessage(response, false, metadata);
             }
-        }, thinkingLevel);
+        }, thinkingLevel, personal);
         root.currentRequest = req;
     }
 

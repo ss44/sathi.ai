@@ -141,6 +141,7 @@ Item {
         function test_no_shell() {
             request.done(call("one", "shell"));
             verify(answer.error);
+            verify(answer.text.includes("shell"));
             compare(runs, 0);
         }
         function test_parallel_calls() {

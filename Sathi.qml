@@ -26,7 +26,6 @@ PluginComponent {
                                           ? savedThinkingLevel : ""
     property bool useGrounding: true
     property string systemPrompt: pluginData.systemPrompt || "You are a helpful assistant. Answer concisely. The chat client you are running in is small so keep answers brief. For context the current date is " + (new Date()).toDateString() + "." 
-    property string pendingInputText: ""
     property string resizeCorner: pluginData.resizeCorner || "right"
     readonly property bool useSlideout: pluginData.chatPresentation === "slideout"
     property bool chatDetached: false
@@ -158,11 +157,24 @@ PluginComponent {
     }
 
     CommandRunner { id: commandRunnerProcess }
+    PersonalFiles {
+        id: personalFiles
+        personalEnabled: chatDraft.personalEnabled
+    }
+
+    ChatDraft {
+        id: chatDraft
+        personalEnabled: root.pluginData.usePersonalAgents === true
+        model: root.aiModel
+        readFiles: (action, key, callback) => personalFiles.read(action, key, callback)
+        onSubmitted: (message, personal) => root.processMessage(message, personal)
+    }
 
     ChatBackendChat {
         commandRunner: commandRunnerProcess
         id: backendChat
         allowCommandTools: pluginData.allowCommandTools === true
+        personalEnabled: chatDraft.personalEnabled
         persistChatHistory: pluginData.persistChatHistory ?? false
 
         thinkingLevel: root.savedThinkingLevel
@@ -276,9 +288,7 @@ PluginComponent {
         }
     }
 
-    function processMessage(message) {
-        if (message === "") return;
-
+    function processMessage(message, personal) {
         if (root.isLoading) {
             try {
                 backendChat.abortCurrentRequest();
@@ -293,12 +303,13 @@ PluginComponent {
             }
         }
 
-        chatModel.append(createChatEntry(message, true, false, false, {}));
+        const metadata = personal?.skill ? {skillName: personal.skill.name} : {};
+        chatModel.append(createChatEntry(message, true, false, false, metadata));
         root.pruneUiHistory();
         root.isLoading = true;
         
         chatModel.append(createChatEntry("", false, true, true, {}));
-        backendChat.sendMessage(message);
+        backendChat.sendMessage(message, personal);
     }
 
     popoutContent: chatPopout
@@ -452,7 +463,7 @@ PluginComponent {
                     root.pluginService.savePluginData(root.pluginId, "thinkingLevels", prefs);
                 }
                 isModelAvailable: root.isModelAvailable
-                pendingInputText: root.pendingInputText
+                draft: chatDraft
                 showPinButton: !root.useSlideout
                 popoutSticky: root.popoutSticky
                 popoutHeight: root.useSlideout ? chatView.height : root.popoutHeight
@@ -461,8 +472,8 @@ PluginComponent {
                 resizeCorner: root.resizeCorner
                 resizeGripSize: resizeGrip.visible ? resizeGrip.gripSize : 0
 
-                onProcessMessage: (message) => root.processMessage(message)
                 onClearChat: () => {
+                    chatDraft.cancel();
                     backendChat.abortCurrentRequest();
                     root.isLoading = false;
                     backendSettings.clearLocalSessions();
@@ -470,7 +481,6 @@ PluginComponent {
                 }
                 onToggleSticky: () => root.popoutSticky = !root.popoutSticky
                 onCheckModelAvailability: () => root.checkModelAvailability()
-                onPendingInputTextChanged: root.pendingInputText = pendingInputText
                 onAiModelChanged: root.aiModel = aiModel
             }
 
