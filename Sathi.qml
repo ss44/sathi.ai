@@ -8,7 +8,6 @@ import qs.Common
 import qs.Services
 import qs.DCommon.Widgets
 import qs.Modules.Plugins
-import qs.Widgets as DmsWidgets
 import qs.Modals.Common
 import "ui"
 
@@ -30,6 +29,7 @@ PluginComponent {
     property string pendingInputText: ""
     property string resizeCorner: pluginData.resizeCorner || "right"
     readonly property bool useSlideout: pluginData.chatPresentation === "slideout"
+    property bool chatDetached: false
     property bool popoutSticky: false
     // Hack to find the PluginPopout instance since it's an internal child of PluginComponent
     // and we cannot modify PluginComponent source code.
@@ -112,8 +112,9 @@ PluginComponent {
     property bool isModelAvailable: true
 
     property bool popoutContentVisible: false
-    readonly property bool chatVisible: useSlideout ? (slideoutLoader.item?.isVisible ?? false)
-                                                   : (_popoutInstance?.shouldBeVisible ?? popoutContentVisible)
+    readonly property bool chatVisible: useSlideout
+        ? (slideoutLoader.item?.isVisible || windowLoader.item?.showing || false)
+        : (_popoutInstance?.shouldBeVisible ?? popoutContentVisible)
 
     Process {
         id: hiddenNotificationProcess
@@ -298,9 +299,15 @@ onNewMessage: (text, isError, metadata) => {
     onUseSlideoutChanged: {
         if (useSlideout)
             closePopout();
+        else
+            chatDetached = false;
     }
 
     function toggleSlideout(x, y, width, section, screen) {
+        if (chatDetached) {
+            windowLoader.item.toggle();
+            return;
+        }
         const panel = slideoutLoader.item;
         panel.modelData = screen;
         panel.toggle();
@@ -309,15 +316,28 @@ onNewMessage: (text, isError, metadata) => {
     Loader {
         id: slideoutLoader
         active: root.useSlideout
-        sourceComponent: DmsWidgets.DSlideout {
-            layerNamespace: "dms:sathi-ai"
-            title: "Sathi.AI"
-            slideoutWidth: Math.min(480, modelData?.width ?? 480)
-            expandedWidthValue: Math.min(960, modelData?.width ?? 960)
-            expandable: expandedWidthValue > slideoutWidth
+        sourceComponent: ChatSlideout {
+            savedWidth: root.pluginData.slideoutWidth || 480
             triggerUsesOverlayLayer: LayerShell.envUsesOverlay("DMS_DANKBAR_LAYER", root.barConfig?.useOverlayLayer ?? false)
-            content: chatContent
-            onRevealed: loadedItem?.focusInput()
+            chatComponent: root.chatDetached ? null : chatContent
+            onWidthSelected: value => root.pluginService.savePluginData(root.pluginId, "slideoutWidth", value)
+            onDetachRequested: {
+                hide();
+                root.chatDetached = true;
+            }
+        }
+    }
+
+    Loader {
+        id: windowLoader
+        active: root.useSlideout && root.chatDetached
+        sourceComponent: ChatWindow {
+            chatComponent: chatContent
+            onDismissRequested: root.chatDetached = false
+            onDockRequested: {
+                root.chatDetached = false;
+                slideoutLoader.item.show();
+            }
         }
     }
 
