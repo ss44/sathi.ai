@@ -111,3 +111,25 @@ function sendChat(history, systemPrompt, callback, config) {
         }
     }, data, headers);
 }
+
+// Only explicitly folder-scoped turns use this protocol. Never parse assistant text.
+function folderRequest(config, messages, allowMore, callback) {
+    var data = {model: config.model, messages: messages};
+    if (allowMore) {
+        data.parallel_tool_calls = false;
+        data.tools = ["list_entries", "summarize_sizes"].map(function(name) {
+            return {type: "function", function: {
+                name: name,
+                description: name === "list_entries" ? "List direct entries including hidden names."
+                    : "Report allocated KiB for each top-level file and directory and the folder total.",
+                parameters: {type: "object", properties: {}, additionalProperties: false}
+            }};
+        });
+    }
+    var headers = config.apiKey ? {Authorization: "Bearer " + config.apiKey} : {};
+    return HttpClient.request("POST", config.url + "/v1/chat/completions", function(response, error) {
+        var choice = response && response.choices && response.choices[0];
+        // Error bodies can echo tool output.
+        callback(!error && choice && choice.finish_reason !== "length" ? choice.message : null);
+    }, data, headers);
+}
