@@ -17,6 +17,59 @@ https://github.com/user-attachments/assets/0e90c1ff-e7d1-4b15-98a0-434727c99665
 - 🎭 **Context Control**: Customize the System Prompt to define the AI's persona.
 - 📌 **Pin to Top**: Keep the chat visible while you work. You can still use other apps underneath it.
 
+## Personal instructions and skills
+
+**Use personal instructions and skills from `~/.agents`** is off by default. This option requires Python 3 and works with OpenAI-compatible, Gemini and Anthropic chat models. Sathi blocks personal files for CLI agents, Hermes and OpenClaw because they control their own tools and retain their own sessions.
+
+When enabled, Sathi reads `~/.agents/AGENTS.md` each time you send a message. If it is absent, Sathi tries `~/.agents/agent.md`. The active model receives these preferences in the user message. Missing or unreadable preferences do not prevent chat or skill discovery.
+
+Type `/skills` at the start of the composer and add a space and search terms to filter by name or description. Click a skill or use ↑ and ↓ followed by Enter. Escape dismisses the list. Select the chip to remove it, or add task details and press **Send** or Enter to use it once. Turning the setting off clears the selection and stops including personal files in future requests.
+
+Install each skill in its own directory. For example, save this as `~/.agents/skills/proofread/SKILL.md`.
+
+```markdown
+---
+name: proofread
+description: Check the draft for grammar and clarity
+---
+Return a corrected draft followed by a short explanation of the edits.
+```
+
+Use UTF-8 files up to 256 KiB. The reader skips symlinks, including linked directories, and skills without a name, description and body. It accepts plain or quoted names and descriptions and indented block descriptions.
+
+Browsing stays local. On Send, Sathi reads only the preferences and the selected skill file. The skill name appears in chat. Sathi keeps file contents out of saved messages and background summaries, though a model may quote them in its answer. The provider's retention policy applies to submitted content.
+
+Skills grant no permissions. A skill can request the folder commands below only when you enable them and select a folder. Each operation still requires approval and runs in the sandbox. Sathi never runs scripts from a skill directory.
+
+## Optional folder commands
+
+**Allow Sathi command tools** is off by default, including after an upgrade. Only the **OpenAI Compatible** adapter supports Sathi-managed commands. Choose a model and endpoint that implement Chat Completions function calls and tool messages. Gemini and Anthropic still use ordinary chat. Codex CLI, Antigravity and other ACP agents, Hermes and OpenClaw manage their own tools and permissions. This switch neither grants nor revokes their permissions.
+
+### Set up on x86-64 Linux
+
+Install a static BusyBox at `/usr/bin/busybox` (for example, Debian's `busybox-static`), make, a C compiler, static libc and recent Linux headers. From the installed plugin directory run `make -C commands` as your regular user, then run `commands/runner probe`. Rebuild after runner updates. Never install the helper setuid. The probe should report `completed`. Missing binaries, disabled unprivileged user namespaces, blocked mounts or unavailable seccomp prevent execution. Sathi shows the failure in chat. Ordinary chat remains available.
+
+1. Enable **Allow Sathi command tools** in Settings. Select an OpenAI-compatible model, choose **Choose folder** in chat and ask “What’s taking up space in this folder?” The selection applies to the next message only.
+2. Review the operation, read-only folder, model and provider endpoint. **Run once** approves one step. **Deny** or **Stop** ends the sequence. Each further step needs approval, with three steps at most. Turning the setting off also cancels the sequence.
+3. Expand **Commands (n)** under the answer or error to inspect the local results. The listing includes hidden names. The size report counts allocated KiB recursively and shows top-level entries and a total. Neither operation follows symlinks. Truncated or failed reports can be incomplete.
+
+Folder turns use ordinary linear chat history and skip smart routing. The provider receives bounded stdout and stderr as untrusted tool data, including filenames that may be sensitive. The local folder path is not a tool argument sent to the model. Command details stay in the current UI session. The user message and final answer follow normal history settings, so details the model quotes can persist.
+
+The helper accepts only fixed BusyBox arguments. It verifies the directory identity and rejects symlink paths, the filesystem root and unsupported filesystems. Supported filesystems are ext4, XFS, Btrfs, tmpfs and overlayfs. A private mount namespace contains a read-only root with BusyBox, a non-recursive read-only folder bind and a 1 MiB scratch tmpfs. The command has no host device access, inherited environment, network or socket access. Seccomp forbids spawning processes. Limits are 64 MiB address space, 5 CPU seconds, 8 elapsed seconds and 8 KiB per output stream. There is no unsandboxed fallback.
+
+### Verify the boundary
+
+On a disposable Linux system with the prerequisites above, run the following as a regular user from the plugin directory. The test-only binary uses the same sandbox to attempt reads and writes unavailable through chat. Keep it outside the plugin.
+
+```sh
+make -C commands
+testdir=$(mktemp -d)
+cc -static -O2 tests/boundary.c -o "$testdir/boundary"
+sh tests/boundary.sh commands/runner "$testdir/boundary"
+rm -r "$testdir"
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests
+```
+
 ## Limitations
 
 - When listing models, we get all available models offered by a service. Users will need to know which model they want to use, especially on local servers.

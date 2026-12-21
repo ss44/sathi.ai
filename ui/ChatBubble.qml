@@ -132,7 +132,16 @@ DankRectangle {
     // @todo we want to address the bubble width so that its the total width of the child + padding 
     // unfortunately my attempts at this didn't work yet. So we'll keep the width fixed to its parent.
     width: parent.width 
-    height: contentLayout.height + (Theme.spacingL * 2)
+    property string commandRecords: "[]"
+    height: skillLabel.height + contentLayout.height + (Theme.spacingL * 2) + (details.visible ? details.height : 0)
+
+    CommandDetails {
+        id: details
+        anchors.top: contentLayout.bottom
+        anchors.left: contentLayout.left
+        width: contentLayout.width
+        records: root.commandRecords
+    }
 
     // Alignment in the Column
     anchors.right: root.isUser ? parent.right : undefined
@@ -141,12 +150,27 @@ DankRectangle {
     color: root.isUser ?  Theme.primaryContainer : Theme.surfaceContainerHigh
     radius: Theme.cornerRadius
 
+    Text {
+        id: skillLabel
+        x: Theme.spacingL
+        y: Theme.spacingL
+        width: parent.width - 2 * x
+        text: root.isUser && root.metadata?.skillName ? "Skill · " + root.metadata.skillName : ""
+        textFormat: Text.PlainText
+        height: text ? implicitHeight + Theme.spacingXS : 0
+        elide: Text.ElideRight
+        font.pixelSize: Theme.fontSizeSmall
+        font.bold: true
+        color: Theme.primary
+    }
+
     RowLayout {
         id: contentLayout
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.margins: Theme.spacingL
+        anchors.topMargin: Theme.spacingL + skillLabel.height
         spacing: Theme.spacingM
 
         DSpinner {

@@ -26,7 +26,6 @@ PluginComponent {
                                           ? savedThinkingLevel : ""
     property bool useGrounding: true
     property string systemPrompt: pluginData.systemPrompt || "You are a helpful assistant. Answer concisely. The chat client you are running in is small so keep answers brief. For context the current date is " + (new Date()).toDateString() + "." 
-    property string pendingInputText: ""
     property string resizeCorner: pluginData.resizeCorner || "right"
     readonly property bool useSlideout: pluginData.chatPresentation === "slideout"
     property bool chatDetached: false
@@ -157,8 +156,25 @@ PluginComponent {
         hiddenNotificationProcess.running = true
     }
 
+    CommandRunner { id: commandRunnerProcess }
+    PersonalFiles {
+        id: personalFiles
+        personalEnabled: chatDraft.personalEnabled
+    }
+
+    ChatDraft {
+        id: chatDraft
+        personalEnabled: root.pluginData.usePersonalAgents === true
+        model: root.aiModel
+        readFiles: (action, key, callback) => personalFiles.read(action, key, callback)
+        onSubmitted: (message, personal) => root.processMessage(message, personal)
+    }
+
     ChatBackendChat {
+        commandRunner: commandRunnerProcess
         id: backendChat
+        allowCommandTools: pluginData.allowCommandTools === true
+        personalEnabled: chatDraft.personalEnabled
         persistChatHistory: pluginData.persistChatHistory ?? false
 
         thinkingLevel: root.savedThinkingLevel
@@ -173,7 +189,7 @@ PluginComponent {
         pluginId: root.pluginId
         pluginService: root.pluginService
 
-onNewMessage: (text, isError, metadata) => {
+        onNewMessage: (text, isError, metadata) => {
             root.isLoading = false;
             // Remove the thinking bubble if it exists
             if (chatModel.count > 0) {
@@ -186,7 +202,7 @@ onNewMessage: (text, isError, metadata) => {
 
             root.pruneUiHistory();
             
-            root.showMessageAlertIfHidden(text);
+            if (!metadata?.commandRecords) root.showMessageAlertIfHidden(text);
         }
 
         onRoutingStatus: (status) => {
@@ -223,6 +239,8 @@ onNewMessage: (text, isError, metadata) => {
 
         onClearingModels: () => {
             console.debug("Clearing existing models before reload");
+            backendChat.commands.reset();
+            backendChat.refreshCommands();
             availableAisModel.clear();
         }
 
@@ -233,6 +251,7 @@ onNewMessage: (text, isError, metadata) => {
                     availableAisModel.append(data[i]); // Append each item to the ListModel
                 }
                 root.checkModelAvailability();
+                backendChat.refreshCommands();
             } catch (err) {
                 console.error('failed to set models:', err)
             }
@@ -253,6 +272,7 @@ onNewMessage: (text, isError, metadata) => {
             "isThinking": isThinking,
             "thinkingStartTime": isThinking ? Date.now() : 0,
             "thinkingStatus": "",
+            "commandRecords": metadata?.commandRecords || "[]",
             "metadata": metadata || {}
         };
     }
@@ -268,9 +288,7 @@ onNewMessage: (text, isError, metadata) => {
         }
     }
 
-    function processMessage(message) {
-        if (message === "") return;
-
+    function processMessage(message, personal) {
         if (root.isLoading) {
             try {
                 backendChat.abortCurrentRequest();
@@ -285,12 +303,13 @@ onNewMessage: (text, isError, metadata) => {
             }
         }
 
-        chatModel.append(createChatEntry(message, true, false, false, {}));
+        const metadata = personal?.skill ? {skillName: personal.skill.name} : {};
+        chatModel.append(createChatEntry(message, true, false, false, metadata));
         root.pruneUiHistory();
         root.isLoading = true;
         
         chatModel.append(createChatEntry("", false, true, true, {}));
-        backendChat.sendMessage(message);
+        backendChat.sendMessage(message, personal);
     }
 
     popoutContent: chatPopout
@@ -380,7 +399,7 @@ onNewMessage: (text, isError, metadata) => {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: columnBottomSection.top
+                anchors.bottom: commandPanel.top
                 anchors.bottomMargin: Theme.spacingL
                 anchors.margins: Theme.spacingL
 
@@ -405,6 +424,7 @@ onNewMessage: (text, isError, metadata) => {
                     Repeater {
                         model: root.chatModel
                         delegate: ChatBubble {
+                            commandRecords: model.commandRecords
                             text: model.text
                             isUser: model.isUser
                             shouldAnimate: model.shouldAnimate
@@ -420,6 +440,17 @@ onNewMessage: (text, isError, metadata) => {
                 }
             }
 
+            CommandPanel {
+                id: commandPanel
+                controller: backendChat.commands
+                supported: backendChat.supportsCommands
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: columnBottomSection.top
+                anchors.margins: Theme.spacingM
+                height: visible ? implicitHeight : 0
+            }
+
             ChatBottomBar {
                 id: columnBottomSection
                 availableAisModel: root.availableAisModel
@@ -432,7 +463,7 @@ onNewMessage: (text, isError, metadata) => {
                     root.pluginService.savePluginData(root.pluginId, "thinkingLevels", prefs);
                 }
                 isModelAvailable: root.isModelAvailable
-                pendingInputText: root.pendingInputText
+                draft: chatDraft
                 showPinButton: !root.useSlideout
                 popoutSticky: root.popoutSticky
                 popoutHeight: root.useSlideout ? chatView.height : root.popoutHeight
@@ -441,8 +472,8 @@ onNewMessage: (text, isError, metadata) => {
                 resizeCorner: root.resizeCorner
                 resizeGripSize: resizeGrip.visible ? resizeGrip.gripSize : 0
 
-                onProcessMessage: (message) => root.processMessage(message)
                 onClearChat: () => {
+                    chatDraft.cancel();
                     backendChat.abortCurrentRequest();
                     root.isLoading = false;
                     backendSettings.clearLocalSessions();
@@ -450,7 +481,6 @@ onNewMessage: (text, isError, metadata) => {
                 }
                 onToggleSticky: () => root.popoutSticky = !root.popoutSticky
                 onCheckModelAvailability: () => root.checkModelAvailability()
-                onPendingInputTextChanged: root.pendingInputText = pendingInputText
                 onAiModelChanged: root.aiModel = aiModel
             }
 
