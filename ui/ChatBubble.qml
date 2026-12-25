@@ -132,7 +132,16 @@ DankRectangle {
     // @todo we want to address the bubble width so that its the total width of the child + padding 
     // unfortunately my attempts at this didn't work yet. So we'll keep the width fixed to its parent.
     width: parent.width 
-    height: contentLayout.height + (Theme.spacingL * 2)
+    property string commandRecords: "[]"
+    height: contentLayout.height + (Theme.spacingL * 2) + (details.visible ? details.height : 0)
+
+    CommandDetails {
+        id: details
+        anchors.top: contentLayout.bottom
+        anchors.left: contentLayout.left
+        width: contentLayout.width
+        records: root.commandRecords
+    }
 
     // Alignment in the Column
     anchors.right: root.isUser ? parent.right : undefined
