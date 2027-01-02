@@ -99,7 +99,8 @@ TestCase {
         var observe = Providers.observeUsage(original.instance, original.model);
         var seen = [];
         Providers.setUsageSink((id, windows) => seen.push({id, windows}));
-        Providers.setModel("a|two");
+        var other = Providers.resolveInstance("a|two");
+        var observeOther = Providers.observeUsage(other.instance, other.model);
         var reply = response({"x-ratelimit-limit-tokens": "200", "x-ratelimit-remaining-tokens": "0"}, 429);
         observe(reply);
         compare(seen[0].id, "a|one");
@@ -108,9 +109,11 @@ TestCase {
         compare(seen.length, 1);
         observe(response({}, 429));
         compare(seen[1].windows.length, 0);
+        observeOther(reply);
+        compare(seen[2].id, "a|two");
         Providers.clearProviders();
         observe(reply);
-        compare(seen.length, 2);
+        compare(seen.length, 3);
         Providers.setUsageSink(null);
     }
 

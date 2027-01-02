@@ -4,9 +4,7 @@
 .import "anthropic.js" as Anthropic
 .import "hermes.js" as Hermes
 .import "openclaw.js" as OpenClaw
-.import "context.js" as Context
 .import "usage.js" as Usage
-.import "../chatHistory.js" as ChatHistory
 
 var ProviderRegistry = {
     "gemini": Gemini,
@@ -17,14 +15,10 @@ var ProviderRegistry = {
 };
 
 var loadedModels = {};
-var modelKey = "";
-var systemPrompt = "";
 
 // customProviderInstances stores { type, name, credential }
 var customProviderInstances = {};
 
-// UI sink for smart context routing status (set by ChatBackendChat).
-var routingStatusSink = null;
 var usageSink = null;
 
 function setUsageSink(sink) {
@@ -40,36 +34,6 @@ function observeUsage(instance, model) {
         if (windows.length || xhr.status === 200 || xhr.status === 429)
             usageSink(model.id, windows);
     };
-}
-
-Context.init({
-    sendRaw: sendRaw,
-    calculateCost: calculateCost,
-    getSystemPrompt: function() { return systemPrompt; },
-    getMainModelName: function() {
-        var m = currentModel();
-        return m ? m.name : "";
-    },
-    sendLegacy: sendMessageLegacy,
-    onStatus: emitRoutingStatus
-});
-
-function setRoutingStatusSink(sink) {
-    routingStatusSink = typeof sink === "function" ? sink : null;
-}
-
-function emitRoutingStatus(status) {
-    if (routingStatusSink) {
-        routingStatusSink(status);
-    }
-}
-
-function setSmartContext(enabled) {
-    Context.setEnabled(enabled);
-}
-
-function setFastModel(modelRef) {
-    Context.setFastModel(modelRef);
 }
 
 function clearProviders() {
@@ -112,7 +76,7 @@ function fetchModelsForInstance(instanceId, callback) {
     }
     
     // Set credential synchronously before calling listModels
-    if (!instance.localAgent && instance.type !== 'openai' && instance.type !== 'hermes') {
+    if (!instance.localAgent && instance.type !== 'openai' && !isStatefulProvider(instance.type)) {
         console.info("[Providers] Setting API key for " + instance.type + " instance " + instance.name);
         provider.setApiKey(instance.credential);
     }
@@ -154,10 +118,6 @@ function fetchModelsForInstance(instanceId, callback) {
                 loadedModels[m.id] = m;
             });
             
-            if (!loadedModels[modelKey] && filteredModels.length > 0) {
-                console.info("[Providers] Setting default model to " + filteredModels[0].id);
-                setModel(filteredModels[0].id);
-            }
             console.info("[Providers] Currently " + Object.keys(loadedModels).length + " total loaded models across all providers");
             callback(filteredModels, null);
         } else {
@@ -172,32 +132,6 @@ function fetchModelsForInstance(instanceId, callback) {
     } else {
         provider.listModels(cb);
     }
-}
-
-function setModel(model) {
-    if (!model) return;
-    console.info("[Providers] Setting current model to: " + model);
-    modelKey = model;
-}
-
-function currentModel() {
-    var cModel = loadedModels[modelKey];
-    if (cModel) {
-        console.info("[Providers] currentModel returning model: " + cModel.name + " (" + cModel.provider + ")");
-    } else {
-        console.info("[Providers] currentModel returning null. Total loaded models: " + Object.keys(loadedModels).length);
-    }
-    
-    return cModel;
-}
-
-function setUseGrounding(enabled) {
-    ProviderRegistry["gemini"].setUseGrounding(enabled);
-}
-
-function setSystemPrompt(prompt) {
-    systemPrompt = prompt;
-    ChatHistory.setHistory([]);
 }
 
 function listModels(callback) {
@@ -219,24 +153,6 @@ function getProviderForInstance(instance) {
     }
     return provider;
 }
-
-function getProvider() {
-    var model = currentModel();
-    if (!model) {
-        console.error("[Providers] getProvider: No model selected");
-        throw new Error("No model selected");
-    }
-
-    console.info("[Providers] getProvider: Current model is " + model.name + ", provider instance is " + model.provider);
-    var instance = customProviderInstances[model.provider];
-    if (!instance) {
-        console.error("[Providers] getProvider: Unknown provider instance: " + model.provider);
-        throw new Error("Unknown provider instance: " + model.provider);
-    }
-
-    return getProviderForInstance(instance);
-}
-
 
 var modelPricing = {
     "gpt-4o": { input: 5.0, output: 15.0 },
@@ -273,7 +189,7 @@ function calculateCost(modelName, promptTokens, completionTokens) {
 }
 
 function resolveInstance(modelRef) {
-    var model = modelRef ? loadedModels[modelRef] : currentModel();
+    var model = loadedModels[modelRef];
     if (!model) {
         return null;
     }
@@ -287,8 +203,7 @@ function resolveInstance(modelRef) {
 // sendRaw: one-off chat request with no history side-effects. Used by smart context
 // routing legs and background summarization. messages use internal roles
 // ("system" entries are extracted into the system prompt, "user"/"model" are mapped
-// per provider). modelRef is a compound "instanceId|modelName" id; when omitted the
-// currently selected main model is used.
+// per provider). modelRef is the explicit "instanceId|modelName" captured for this leg.
 function sendRaw(messages, modelRef, callback) {
     var resolved = resolveInstance(modelRef);
     if (!resolved) {
@@ -299,8 +214,8 @@ function sendRaw(messages, modelRef, callback) {
 
     var model = resolved.model;
     var instance = resolved.instance;
-    if (instance.localAgent) {
-        callback(null, "Local agent sessions cannot run background context requests");
+    if (instance.localAgent || isStatefulProvider(instance.type)) {
+        callback(null, "Stateful agent sessions cannot run background context requests");
         return;
     }
     var provider;
@@ -373,25 +288,24 @@ function personalTurn(text, personal, selected, folderTools) {
         content: parts.join("\n\n"),
         metadata: personal.skill ? {skillName: personal.skill.name} : {},
         current: function() {
-            var active = resolveInstance();
+            var active = resolveInstance(selected.model.id);
             return personal.current() && active && active.instance === selected.instance && active.model === selected.model;
         }
     };
 }
 
-function requestHistory(turn) {
-    var messages = ChatHistory.getHistory().map(item => ({role: item.role, content: item.content}));
+function requestHistory(history, turn) {
+    var messages = history.getHistory().map(item => ({role: item.role, content: item.content}));
     if (turn) messages[messages.length - 1].content = turn.content;
     // A skill can be sent without task text. Omit empty earlier turns on the wire.
     return messages.filter(item => item.content);
 }
 
-function sendMessage(text, callback, effort, personal) {
-    console.info("[Providers] sendMessage called with text: " + text.substring(0, 20) + "...");
-
-    var selected = resolveInstance();
+// The registry is shared, but every request captures its own model and chat.
+// In particular, a later negotiation leg must never consult the visible tab.
+function sendMessage(text, callback, chat, personal) {
+    var selected = resolveInstance(chat.model);
     if (!selected) {
-        console.error("[Providers] sendMessage: No current model. ModelKey: " + modelKey);
         callback(null, "No model selected");
         return;
     }
@@ -403,66 +317,50 @@ function sendMessage(text, callback, effort, personal) {
         return;
     }
     var turn = personal ? personalTurn(text, personal, selected) : null;
-    if (!selected.instance.localAgent && Context.isEnabled() && Context.shouldEngage()) {
-        console.info("[Providers] Smart context engaged, routing message through context orchestrator");
-        return Context.orchestrate(text, callback, turn);
+    var context = chat.context;
+    if (!selected.instance.localAgent && !isStatefulProvider(selected.instance.type)) {
+        context.init({
+            history: chat.history,
+            sendRaw: (messages, ref, cb) => sendRaw(messages, ref || selected.model.id, cb),
+            calculateCost: calculateCost,
+            getSystemPrompt: () => chat.systemPrompt,
+            getMainModelName: () => selected.model.name,
+            sendLegacy: (message, cb, effort, fallbackTurn) => sendMessageLegacy(message, cb, chat, selected, fallbackTurn),
+            onStatus: chat.onStatus
+        });
+        if (context.shouldEngage()) return context.orchestrate(text, callback, turn);
     }
-
-    console.debug("[Providers] Smart context idle (enabled: " + Context.isEnabled() +
-                  ", history: " + ChatHistory.getHistory().length + " msgs) — using legacy send");
-    return sendMessageLegacy(text, callback, effort, turn);
+    return sendMessageLegacy(text, callback, chat, selected, turn);
 }
 
-function sendMessageLegacy(text, callback, effort, turn) {
-    var cModel = currentModel();
-    if (!cModel) {
-        console.error("[Providers] sendMessageLegacy: No current model. ModelKey: " + modelKey);
-        callback(null, "No model selected");
-        return;
-    }
-
+function sendMessageLegacy(text, callback, chat, selected, turn) {
+    var cModel = selected.model;
+    var instance = selected.instance;
+    var provider = getProviderForInstance(instance);
+    var systemPrompt = chat.systemPrompt;
+    var history = chat.history;
     if (turn && !turn.current()) {
         callback(null, "Personal request cancelled because the model or settings changed.");
         return;
     }
-    ChatHistory.addMessage("user", text, turn?.metadata);
+    history.addMessage("user", text, turn?.metadata);
 
-    console.info("[Providers] Sending chat. Provider instance: " + cModel.provider + ", Model name: " + cModel.name);
-
-    var provider;
-    try {
-        provider = getProvider();
-    } catch (e) {
-        console.error("[Providers] Error getting provider: " + e.message);
-        callback(null, "Provider error: " + e.message);
-        return;
-    }
-
-    var instance = customProviderInstances[cModel.provider];
-    if (!instance) {
-        console.error("[Providers] Instance not found for provider: " + cModel.provider);
-        callback(null, "Instance not found");
-        return;
-    }
-    
     if (instance.localAgent) {
-        return provider.sendChat(cModel.name, systemPrompt, text, callback, effort);
+        return provider.sendChat(cModel.name, systemPrompt, text, callback, chat.effort, history, chat.tabId);
     }
 
     if (isStatefulProvider(instance.type)) {
-        return sendStatefulMessage(text, cModel, instance, provider, callback);
+        return sendStatefulMessage(text, cModel, instance, provider, callback, history);
     }
-    
-    console.info("[Providers] Preparing provider credential. Type: " + instance.type);
-    
+
     var cb = function(response, error, metadata){
         if (error) {
             console.error("[Providers] sendChat returned error: " + error);
         }
         if (response) {
             console.info("[Providers] sendChat returned response successfully");
-            if (metadata && currentModel()) {
-                var c = calculateCost(currentModel().name, metadata.promptTokens, metadata.completionTokens);
+            if (metadata) {
+                var c = calculateCost(cModel.name, metadata.promptTokens, metadata.completionTokens);
                 if (c > 0) {
                     metadata.estimatedCost = c;
                 }
@@ -473,7 +371,7 @@ function sendMessageLegacy(text, callback, effort, turn) {
         callback(response, error, metadata);
     };
 
-    var messages = requestHistory(turn);
+    var messages = requestHistory(history, turn);
 
     // Set credential and model synchronously before calling sendChat
     if (instance.type === 'openai') {
@@ -503,30 +401,40 @@ function sendMessageLegacy(text, callback, effort, turn) {
     }
 }
 
-function sendStatefulMessage(text, cModel, instance, provider, callback) {
+function sendStatefulMessage(text, cModel, instance, provider, callback, history) {
     if (instance.type === 'hermes') {
-        return provider.sendChat(ChatHistory.getHistory(), "", callback, {
+        return provider.sendChat(history.getHistory(), "", callback, {
             baseUrl: instance.url,
             apiKey: instance.credential,
             model: cModel.name,
             onHeaders: observeUsage(instance, cModel),
-            sessionId: ChatHistory.hermesSessionId(JSON.stringify([instance.id, Hermes.baseUrl(instance.url), cModel.name]))
+            sessionId: history.ensureSessionId(JSON.stringify([instance.id, Hermes.baseUrl(instance.url), cModel.name]))
         });
     }
-    var sessionId = ChatHistory.getSessionForInstance(instance.id);
+    // OpenClaw gateways can route by user even when they omit session_id.
+    var scope = JSON.stringify([instance.id, instance.url, cModel.name]);
+    var userId = history.ensureSessionId("user:" + scope);
+    var sessionId = history.getSessionForInstance(scope);
+    // Older OpenClaw chats stored the session under the instance alone.
+    if (!sessionId && history.getSessionForInstance(instance.id)) {
+        sessionId = history.getSessionForInstance(instance.id);
+        history.setSessionForInstance(scope, sessionId);
+        history.clearSessionForInstance(instance.id);
+    }
     
     var cb = function(response, error, metadata) {
         if (error) {
             console.error("[Providers] stateful sendChat returned error: " + error);
         }
-        if (response && metadata && metadata.sessionId) {
-            ChatHistory.setSessionForInstance(instance.id, metadata.sessionId);
+        if (response && metadata && metadata.sessionId && history.getSessionForInstance("user:" + scope) === userId) {
+            history.setSessionForInstance(scope, metadata.sessionId);
         }
         callback(response, error, metadata);
     };
 
     console.info("[Providers] Calling sendChat on stateful provider " + instance.type + " with session " + sessionId);
     return provider.sendChat(text, sessionId, cb, {
+        user: userId,
         baseUrl: instance.url,
         apiKey: instance.credential,
         model: cModel.name,

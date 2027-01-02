@@ -1,10 +1,23 @@
 import QtQuick
-
 import "../providers/providers.js" as Providers
+import "../providers/context.js" as Context
 import "../chatHistory.js" as ChatHistory
 
+// Lives for the lifetime of a tab, even when its view is unloaded or detached.
 Item {
     id: root
+
+    required property int tabId
+    property string model: ""
+    property var personalFiles
+    property alias draft: draft
+    ChatDraft {
+        id: draft
+        model: root.model
+        personalEnabled: root.personalEnabled
+        readFiles: (action, key, callback) => root.personalFiles.read(action, key, callback)
+        onSubmitted: (text, personal) => root.sendMessage(text, personal)
+    }
 
     property bool personalEnabled: false
     onPersonalEnabledChanged: {
@@ -21,109 +34,106 @@ Item {
     required property var commandRunner
     CommandTurn {
         id: commands
+        tabId: root.tabId
         runner: root.commandRunner
         allowed: root.allowCommandTools
         onFinished: (text, error, records) => {
-            if (!error) ChatHistory.addMessage("model", text, {});
-            root.newMessage(text, error, {commandRecords: JSON.stringify(records)});
+            root.finish(text, error, {commandRecords: JSON.stringify(records)});
         }
-    }
-
-    property int maxHistory: 20
-
-    property bool running: false
-    property string thinkingLevel: ""
-    property string model: ""
-    property bool useGrounding: false
-    property string systemPrompt: ""
-
-    property bool persistChatHistory: false
-    property string pluginId
-    property var pluginService
-
-    property bool smartContext: false
-    property string fastModel: ""
-
-    signal newMessage(string text, bool isError, var metadata)
-    signal chatHistoryLoaded(var chatHistory)
-    signal routingStatus(string status)
-
-    Component.onCompleted: {
-        Providers.setRoutingStatusSink(function(status) {
-            console.debug("[ChatBackendChat] Routing status: " + status);
-            root.routingStatus(status);
-        });
-    }
-
-    Component.onDestruction: {
-        Providers.setRoutingStatusSink(null);
-    }
-
-    // We only ever want to try and load chat once.
-    QtObject {
-        id: internal
-        property bool tryToLoadChat: true
-    }
-
-    onMaxHistoryChanged: {
-        ChatHistory.setMaxHistory(maxHistory);
-    }
-
-    onPersistChatHistoryChanged: {
-        ChatHistory.setPersistChatHistory(persistChatHistory);
-        tryToLoadChatHistory();       
-    }
-
-    onSmartContextChanged: {
-        Providers.setSmartContext(smartContext);
-    }
-
-    onFastModelChanged: {
-        Providers.setFastModel(fastModel);
     }
 
     onModelChanged: {
         if (commands) commands.reset();
         refreshCommands();
-        if (model !== "") {
-            console.debug("Model changed: " + model);
-            Providers.setModel(model);
+    }
+    onSystemPromptChanged: if (commands) commands.reset()
+
+    property string preview: ""
+    property bool unread: false
+    property bool active: false
+    property bool running: false
+    property ListModel messages: ListModel {}
+    readonly property var history: ChatHistory
+    property var currentRequest: null
+    property int requestId: 0
+
+    property int maxHistory: 20
+    property string systemPrompt: ""
+    property bool smartContext: false
+    property string fastModel: ""
+    property string thinkingLevel: ""
+    signal newMessage(string text, bool isError, var metadata)
+
+    onMaxHistoryChanged: ChatHistory.setMaxHistory(maxHistory)
+    onActiveChanged: if (active) unread = false
+
+    function initialize(pluginService, pluginId, persist, restore) {
+        ChatHistory.setTabId(tabId);
+        ChatHistory.setPluginService(pluginService);
+        ChatHistory.setPluginId(pluginId);
+        ChatHistory.setMaxHistory(maxHistory);
+        if (!persist) return;
+        ChatHistory.setPersistChatHistory(true);
+        if (restore) {
+            for (const message of ChatHistory.loadChatHistory())
+                append(message.content, message.role === "user", false, false, message.metadata);
+        } else {
+            // A reused slot must start empty even after an interrupted close.
+            ChatHistory.clearSavedChatHistory();
         }
     }
 
-    onUseGroundingChanged: {
-        Providers.setUseGrounding(useGrounding);
+    function append(text, user, thinking, animate, metadata) {
+        if (user && !preview) preview = text.trim().replace(/\s+/g, " ").slice(0, 60);
+        messages.append({
+            text: text, isUser: user, isThinking: thinking, shouldAnimate: animate,
+            thinkingStartTime: thinking ? Date.now() : 0, thinkingStatus: "",
+            commandRecords: metadata?.commandRecords || "[]", metadata: metadata || {}
+        });
+        if (messages.count > 500) messages.remove(0);
     }
 
-    onSystemPromptChanged: {
-        if (commands) commands.reset();
-        console.log("System prompt changed: " + systemPrompt);
-        Providers.setSystemPrompt(systemPrompt);
+    function stopThinking() {
+        running = false;
+        if (messages.count && messages.get(messages.count - 1).isThinking)
+            messages.remove(messages.count - 1);
     }
-
-    property var currentRequest: null
-    property int currentRequestId: 0
 
     function abortCurrentRequest() {
         commands.cancel();
-        root.currentRequestId = root.currentRequestId + 1;
-        var req = root.currentRequest;
-        root.currentRequest = null;
-        if (req && typeof req.abort === 'function') {
+        ++requestId;
+        const request = currentRequest;
+        currentRequest = null;
+        stopThinking();
+        if (request && typeof request.abort === "function") {
             try {
-                req.abort();
+                request.abort();
             } catch (e) {
-                console.error("Error aborting XHR: " + e);
+                console.warn("[ChatBackendChat] Error aborting request:", e);
             }
         }
     }
 
+    function finish(text, error, metadata) {
+        currentRequest = null;
+        stopThinking();
+        // Smart context persists the final exchange in a single batch.
+        if (!error && !metadata?.smartContext)
+            ChatHistory.addMessage("model", text, metadata?.commandRecords ? {} : metadata);
+        append(text, false, false, active, metadata);
+        unread = !active;
+        newMessage(text, error, metadata || {});
+    }
+
     function sendMessage(text, personal) {
-        root.currentRequestId = root.currentRequestId + 1;
-        var reqId = root.currentRequestId;
-        if (model) Providers.setModel(model);
+        if (!text.trim() && !personal?.skill) return;
+        if (running) abortCurrentRequest();
+        const id = ++requestId;
+        append(text, true, false, false, personal?.skill ? {skillName: personal.skill.name} : {});
+        running = true;
+        append("", false, true, false);
         if (personal && (!personalEnabled || !personal.current())) {
-            newMessage("Personal request cancelled because the model or settings changed.", true, {});
+            finish("Personal request cancelled because the model or settings changed.", true, {});
             return;
         }
         if (commands.allowed && commands.ready && commands.identity) {
@@ -131,77 +141,35 @@ Item {
             if (provider) {
                 const turn = personal ? Providers.personalTurn(text, personal, Providers.resolveInstance(model), true) : null;
                 ChatHistory.addMessage("user", text, turn?.metadata);
-                commands.begin(provider, systemPrompt, Providers.requestHistory(turn), turn);
+                commands.begin(provider, systemPrompt, Providers.requestHistory(history, turn), turn);
                 return;
             }
         }
-        var req = Providers.sendMessage(text, function(response, error, metadata) {
-            if (reqId !== root.currentRequestId) {
-                console.debug("Ignoring response from aborted request. reqId: " + reqId + " current: " + root.currentRequestId);
-                return;
+        Context.setEnabled(smartContext);
+        Context.setFastModel(fastModel);
+        const request = Providers.sendMessage(text, (response, error, metadata) => {
+            if (id !== root.requestId) return;
+            root.finish(error ? "Error: " + error : response, !!error, metadata);
+        }, {
+            tabId, model, history, context: Context, systemPrompt, effort: thinkingLevel,
+            onStatus: status => {
+                if (id === root.requestId && root.running)
+                    root.messages.setProperty(root.messages.count - 1, "thinkingStatus", status);
             }
-            root.currentRequest = null;
-            if (error) {
-                newMessage("Error: " + error, true, {});
-            } else {
-                // Smart context orchestration persists both turns itself; adding the
-                // model message here would duplicate it in history.
-                // Stateful agents (hermes, openclaw) bypass masterHistory internally
-                // but we still want to render them in the UI.
-                if (!metadata || metadata.smartContext !== true) {
-                    ChatHistory.addMessage("model", response, metadata);
-                }
-                newMessage(response, false, metadata);
-            }
-        }, thinkingLevel, personal);
-        root.currentRequest = req;
-    }
-
-    onPluginIdChanged: {
-        ChatHistory.setPluginId(pluginId);
-        tryToLoadChatHistory()
-    }
-
-    onPluginServiceChanged: {
-        ChatHistory.setPluginService(pluginService);
-        tryToLoadChatHistory()
-    }
-
-    /**
-     * Attempt to load chat history if we have access to:
-     *  - pluginId is set.
-     *  - pluginService is set
-     *  - persistChatHistory is enabled
-     *  - and we haven't attempted to already load chat history previously.
-     **/
-    
-    function tryToLoadChatHistory() {
-        console.debug("Trying to load chat history...", pluginId, pluginService, persistChatHistory, internal.tryToLoadChat);
-
-        if (!pluginId || !pluginService || !persistChatHistory || !internal.tryToLoadChat) {
-            return;
-        }
-
-        try {
-            chatHistoryLoaded(ChatHistory.loadChatHistory());
-        } catch (e) {
-            console.error("Error loading chat history: " + e);
-        }
-
-        // Regardless of if we loaded or not based on the persistChatHistory setting,
-        // we only want to try it the once at load which is the only time
-        // these variables should get set.
-        internal.tryToLoadChat = false;
+        }, personal);
+        // Local validation can complete synchronously.
+        if (running && id === requestId) currentRequest = request;
     }
 
     function clearChat() {
+        draft.cancel();
+        abortCurrentRequest();
         commands.reset();
-        console.debug("Clearing chat history as requested.");
-        var currentInstanceId = Providers.resolveInstance() ? Providers.resolveInstance().instance.id : null;
-        if (currentInstanceId) {
-             ChatHistory.clearSessionForInstance(currentInstanceId);
-        }
         ChatHistory.clearChatHistory();
-        chatModel.clear();
+        messages.clear();
+        preview = "";
+        unread = false;
     }
+
+    Component.onDestruction: abortCurrentRequest()
 }

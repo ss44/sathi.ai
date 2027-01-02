@@ -9,8 +9,6 @@ TestCase {
         verify(typeof Providers.sendMessage === "function");
         verify(typeof Providers.sendMessageLegacy === "function");
         verify(typeof Providers.sendRaw === "function");
-        verify(typeof Providers.setSmartContext === "function");
-        verify(typeof Providers.setFastModel === "function");
         verify(typeof Providers.getProviderForInstance === "function");
     }
 }

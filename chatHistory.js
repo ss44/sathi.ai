@@ -1,4 +1,10 @@
-.pragma library
+// Deliberately instance-scoped. Each ChatBackendChat imports its own store.
+// Tab zero keeps the original keys so existing conversations load unchanged.
+var keySuffix = "";
+
+function setTabId(id) {
+    keySuffix = id === 0 ? "" : "_" + id;
+}
 
 var masterHistory = [];
 var maxHistory = 20;
@@ -60,9 +66,9 @@ function clearSavedChatHistory() {
         return;
     }
     console.log("Clearing saved chat history.");
-    pluginService.savePluginData(pluginId, "chatHistory", null);
-    pluginService.savePluginData(pluginId, "contextBlocks", null);
-    pluginService.savePluginData(pluginId, "statefulSessions", null);
+    pluginService.savePluginData(pluginId, "chatHistory" + keySuffix, null);
+    pluginService.savePluginData(pluginId, "contextBlocks" + keySuffix, null);
+    pluginService.savePluginData(pluginId, "statefulSessions" + keySuffix, null);
 }
 
 function clearChatHistory() {
@@ -87,7 +93,7 @@ function getSessionForInstance(instanceId) {
     return statefulSessions[instanceId] || null;
 }
 
-function hermesSessionId(scope) {
+function ensureSessionId(scope) {
     // Scope includes provider instance, profile URL and alias, not the display name.
     if (!Object.prototype.hasOwnProperty.call(statefulSessions, scope)) {
         setSessionForInstance(scope, "sathi-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
@@ -123,13 +129,13 @@ function saveChatHistory() {
     console.log("Saving chat history. Length: " + masterHistory.length + ", blocks: " + contextBlocks.length);
     // `chatHistory` stays a plain array so legacy plugin versions can still read it
     // after a rollback; the block index lives under its own key.
-    pluginService.savePluginData(pluginId, "chatHistory", JSON.stringify(masterHistory));
-    pluginService.savePluginData(pluginId, "contextBlocks", JSON.stringify({
+    pluginService.savePluginData(pluginId, "chatHistory" + keySuffix, JSON.stringify(masterHistory));
+    pluginService.savePluginData(pluginId, "contextBlocks" + keySuffix, JSON.stringify({
         version: 2,
         blocks: contextBlocks,
         lastUsedBlockId: lastUsedBlockId
     }));
-    pluginService.savePluginData(pluginId, "statefulSessions", JSON.stringify(statefulSessions));
+    pluginService.savePluginData(pluginId, "statefulSessions" + keySuffix, JSON.stringify(statefulSessions));
 }
 
 function loadChatHistory() {
@@ -143,7 +149,7 @@ function loadChatHistory() {
         return masterHistory;
     }
 
-    var chatHistory = pluginService.loadPluginData(pluginId, "chatHistory");
+    var chatHistory = pluginService.loadPluginData(pluginId, "chatHistory" + keySuffix);
 
     if (chatHistory) {
         try {
@@ -163,7 +169,7 @@ function loadChatHistory() {
         }
     }
     
-    var loadedSessions = pluginService.loadPluginData(pluginId, "statefulSessions");
+    var loadedSessions = pluginService.loadPluginData(pluginId, "statefulSessions" + keySuffix);
     if (loadedSessions) {
         try {
             statefulSessions = JSON.parse(loadedSessions);
@@ -187,7 +193,7 @@ function loadBlocks() {
     if (!persistChatHistory || !pluginService || !pluginId) {
         return;
     }
-    var raw = pluginService.loadPluginData(pluginId, "contextBlocks");
+    var raw = pluginService.loadPluginData(pluginId, "contextBlocks" + keySuffix);
     if (!raw) {
         return;
     }

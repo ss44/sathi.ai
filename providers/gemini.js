@@ -3,7 +3,6 @@
 
 var apiKey = "";
 var currentModel = "";
-var useGrounding = false;
 
 function setApiKey(key) {
     apiKey = key;
@@ -19,10 +18,6 @@ function getModel() {
 
 function getApiKey() {
     return apiKey;
-}
-
-function setUseGrounding(enabled) {
-    useGrounding = enabled;
 }
 
 function listModels(callback) {
@@ -63,6 +58,7 @@ function listModels(callback) {
 }
 
 function sendChat(history, systemPrompt, callback, config) {
+    var useGrounding = !!(config && config.useGrounding);
     if (!apiKey) {
         callback(null, "API Key not set");
         return;

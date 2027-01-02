@@ -62,6 +62,7 @@ TestCase {
         ChatHistory.setPluginId("");
         ChatHistory.setPluginService(null);
         Context.init({
+            history: ChatHistory,
             sendRaw: mockSendRaw,
             calculateCost: function(name, p, c) { return 0.001; },
             getSystemPrompt: function() { return "SYS"; },

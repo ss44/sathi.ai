@@ -45,6 +45,7 @@ function sendChat(text, sessionId, callback, config) {
 
     var data = {
         model: config ? config.model : "",
+        user: config.user,
         messages: messages
     };
     
