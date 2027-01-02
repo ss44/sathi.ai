@@ -103,7 +103,14 @@ function sendChat(history, systemPrompt, callback, config) {
             }
         }
         if (response.choices && response.choices.length > 0) {
-            var content = response.choices[0].message.content;
+            var message = response.choices[0].message;
+            var tool = message.tool_calls?.[0]?.function || message.function_call;
+            if (tool) {
+                var step = tool.name && /^[a-zA-Z0-9_-]{1,64}$/.test(tool.name) ? tool.name : "the requested tool";
+                callback(null, "Could not run " + step + ". No approved folder tools are available for this turn.");
+                return;
+            }
+            var content = message.content;
             var meta = response.usage ? { promptTokens: response.usage.prompt_tokens, completionTokens: response.usage.completion_tokens, totalTokens: response.usage.total_tokens } : {};
             callback(content, null, meta);
         } else {
@@ -131,5 +138,5 @@ function folderRequest(config, messages, allowMore, callback) {
         var choice = response && response.choices && response.choices[0];
         // Error bodies can echo tool output.
         callback(!error && choice && choice.finish_reason !== "length" ? choice.message : null);
-    }, data, headers);
+    }, data, headers, config.onHeaders);
 }

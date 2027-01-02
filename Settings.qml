@@ -28,6 +28,13 @@ PluginSettings {
         defaultValue: "You are a helpful assistant. Answer concisely. The chat client you are running in is small so keep answers brief." 
     }
 
+    ToggleSetting {
+        settingKey: "usePersonalAgents"
+        label: "Use personal instructions and skills from ~/.agents"
+        description: "Sathi reads local instructions and sends them and any skill you select with /skills to the active model. Browsing stays local. Requires Python 3."
+        defaultValue: false
+    }
+
     SelectionSetting {
         settingKey: "chatPresentation"
         label: "Chat window"

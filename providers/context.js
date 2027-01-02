@@ -227,7 +227,8 @@ function manifestUserMessage(manifest, userText) {
         "User message:\n" + userText;
 }
 
-function orchestrate(text, callback) {
+function orchestrate(text, callback, turn) {
+    var requestText = turn ? turn.content : text;
     var aborted = false;
     var activeReq = null;
 
@@ -279,6 +280,10 @@ function orchestrate(text, callback) {
     }
 
     function sendRawSafe(messages, modelRef, cb) {
+        if (turn && !turn.current()) {
+            callback(null, "Personal request cancelled because the model or settings changed.");
+            return;
+        }
         var legModel = modelRef || (deps && deps.getMainModelName ? deps.getMainModelName() : "");
         console.info("[Context] Leg request via " + (modelRef || "main model"));
         activeReq = deps.sendRaw(messages, modelRef, function(response, error, meta) {
@@ -311,7 +316,7 @@ function orchestrate(text, callback) {
                 }
                 callback(response, error, metadata);
             }
-        });
+        }, undefined, turn);
     }
 
     function finish(answer, routing, forceNew) {
@@ -330,7 +335,7 @@ function orchestrate(text, callback) {
             meta.bucketName = resolved.block.summary || resolved.block.id;
             meta.bucketId = resolved.block.id;
             console.debug("[Context] Exchange bucket: " + meta.bucketName + " (" + meta.bucketId + ")");
-            var userMsg = ChatHistory.addMessage("user", text);
+            var userMsg = ChatHistory.addMessage("user", text, turn?.metadata);
             var modelMsg = ChatHistory.addMessage("model", answer, meta);
             ChatHistory.assignMessages(resolved.block.id, [userMsg.id, modelMsg.id]);
             console.info("[Context] Exchange assigned to block " + resolved.block.id + " (" + resolved.reason + ")");
@@ -382,7 +387,7 @@ function orchestrate(text, callback) {
         var userContent = "----- BEGIN UNTRUSTED CONTEXT BUCKETS -----\n" +
             sections.join("\n\n") + "\n" +
             "----- END UNTRUSTED CONTEXT BUCKETS -----\n\n" +
-            "User message:\n" + text;
+            "User message:\n" + requestText;
         var messages = [{ role: "system", content: systemContent }, { role: "user", content: userContent }];
 
         sendRawSafe(messages, null, function(response, error) {
@@ -416,12 +421,12 @@ function orchestrate(text, callback) {
         var messages = [{ role: "system", content: systemContent }];
         var start = Math.max(0, history.length - recentTailCount);
         for (var i = start; i < history.length; i++) {
-            messages.push({ role: history[i].role, content: history[i].content });
+            if (history[i].content) messages.push({ role: history[i].role, content: history[i].content });
         }
         var manifest = buildManifest();
         console.debug("[Context] Leg 1 manifest: " + manifest.split("\n").length + " line(s), tail " +
                       (history.length - start) + " msg(s)");
-        messages.push({ role: "user", content: manifestUserMessage(manifest, text) });
+        messages.push({ role: "user", content: manifestUserMessage(manifest, requestText) });
 
         sendRawSafe(messages, null, function(response, error) {
             if (aborted) {

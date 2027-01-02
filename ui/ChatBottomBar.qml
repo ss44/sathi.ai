@@ -20,7 +20,7 @@ Column {
     signal thinkingLevelSelected(string level)
     property string aiModel
     property bool isModelAvailable
-    property string pendingInputText
+    required property var draft
     property bool showPinButton: true
     property bool popoutSticky
     property real popoutHeight
@@ -30,7 +30,6 @@ Column {
     property real resizeGripSize: 0
 
     signal refreshUsage()
-    signal processMessage(string message)
     signal clearChat()
     signal toggleSticky()
     signal checkModelAvailability()
@@ -51,8 +50,7 @@ Column {
     onVisibleChanged: if (!visible) usagePopup.close()
 
     function focusInput() {
-        chatInput.forceActiveFocus();
-        chatInput.cursorPosition = chatInput.length;
+        chatInput.focusInput();
     }
 
     anchors.left: parent.left
@@ -124,15 +122,9 @@ Column {
     ChatInput {
         id: chatInput
         width: parent.width
-        text: columnBottomSection.pendingInputText
-        onTextChanged: columnBottomSection.pendingInputText = text
-
-        onAccepted: {
-            columnBottomSection.processMessage(text);
-
-            text = "";
-            columnBottomSection.pendingInputText = "";
-        }
+        draft: columnBottomSection.draft
+        theme: Theme
+        pickerHeight: columnBottomSection.popoutHeight * 0.4
     }
 
     Row {
