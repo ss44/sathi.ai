@@ -51,7 +51,7 @@ function listModels(callback) {
     }, null, headers);
 }
 
-function sendChat(history, systemPrompt, callback) {
+function sendChat(history, systemPrompt, callback, config) {
     var url = "https://api.anthropic.com/v1/messages";
     
     // Map standard history to Anthropic format
@@ -103,5 +103,5 @@ function sendChat(history, systemPrompt, callback) {
         } else {
             callback(null, "No response content");
         }
-    }, data, headers);
+    }, data, headers, config && config.onHeaders);
 }

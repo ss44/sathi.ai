@@ -1,9 +1,32 @@
+.import "usage.js" as Usage
+
 // Codex app-server uses newline-delimited RPC and completes turns by notification.
 function connect(wire) {
     var threadId = null;
     var turnId = null;
     var messages = [];
     var finish = null;
+    var ready = false;
+    var buckets = Object.create(null);
+    var lastRead = 0;
+    var readId = null;
+
+    function report(result, incremental) {
+        buckets = Usage.codexBuckets(result, incremental ? buckets : null, Date.now());
+        wire.usageReported(buckets);
+    }
+
+    // An optional read shares the connection, never the turn's busy flag or deadline.
+    function refreshUsage() {
+        var now = Date.now();
+        if (!ready || now - lastRead < 60000) return;
+        lastRead = now;
+        if (readId !== null) wire.forget(readId);
+        readId = wire.request("account/rateLimits/read", undefined, result => {
+            readId = null;
+            if (result) report(result, false);
+        }, true);
+    }
 
     function listPage(cursor, entries, done) {
         wire.request("model/list", {cursor: cursor}, result => {
@@ -21,9 +44,11 @@ function connect(wire) {
     }
 
     return {
+        refreshUsage: refreshUsage,
         initialize: function(done) {
             wire.request("initialize", {clientInfo: {name: "sathi_ai", version: "1"}, capabilities: {}}, () => {
                 wire.send({method: "initialized"});
+                ready = true;
                 done();
             });
         },
@@ -56,6 +81,13 @@ function connect(wire) {
                 return;
             }
             var p = message.params || {};
+            if (message.method === "account/rateLimits/updated" && p.rateLimits) {
+                // Don't let a slower, older read overwrite this notification.
+                if (readId !== null) wire.forget(readId);
+                readId = null;
+                report(p, true);
+                return;
+            }
             if (!finish || p.threadId !== threadId) return;
             if (message.method === "item/completed" && p.turnId === turnId && p.item.type === "agentMessage") {
                 messages.push(p.item);

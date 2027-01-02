@@ -116,7 +116,7 @@ function sendChat(history, systemPrompt, callback, config) {
         } else {
             callback(null, "No response content");
         }
-    }, data, headers);
+    }, data, headers, config && config.onHeaders);
 }
 
 // Only explicitly folder-scoped turns use this protocol. Never parse assistant text.

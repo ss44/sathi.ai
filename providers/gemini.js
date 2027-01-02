@@ -62,7 +62,7 @@ function listModels(callback) {
     }, null, headers);
 }
 
-function sendChat(history, systemPrompt, callback) {
+function sendChat(history, systemPrompt, callback, config) {
     if (!apiKey) {
         callback(null, "API Key not set");
         return;
@@ -138,5 +138,5 @@ function sendChat(history, systemPrompt, callback) {
         } else {
             callback(null, "Empty response from API");
         }
-    }, payload, headers);
+    }, payload, headers, config && config.onHeaders);
 }

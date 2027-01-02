@@ -1,11 +1,27 @@
 import QtQuick
+import "../providers/antigravityUsage.js" as AgUsage
 import "../chatHistory.js" as ChatHistory
 
 Item {
     id: root
     property var clients: Object.create(null)
+    property bool usageVisible: false
+    signal usageReported(string providerId, var buckets)
+
+    function refreshUsage() {
+        for (var id in clients) clients[id].refreshUsage();
+    }
+
+    Timer {
+        running: root.usageVisible
+        triggeredOnStart: true
+        repeat: true
+        interval: 120000
+        onTriggered: root.refreshUsage()
+    }
 
     Component { id: factory; AgentConnection {} }
+    Component { id: usageFactory; AntigravityUsage {} }
 
     function configure(providers) {
         var next = Object.create(null);
@@ -20,7 +36,7 @@ Item {
             }
         });
         for (var id in clients) {
-            if (clients[id] !== next[id]) clients[id].close("Local provider configuration changed");
+            if (clients[id] !== next[id]) clients[id].dispose();
         }
         clients = next;
     }
@@ -30,6 +46,21 @@ Item {
         var pending = null;
         var catalog = null;
         var listing = [];
+        var usageProbe = null;
+        function refreshUsage() {
+            if (wire && wire.isCodex) wire.adapter.refreshUsage();
+            if (usageProbe) usageProbe.refresh();
+        }
+
+        function dispose() {
+            if (usageProbe) {
+                usageProbe.running = false;
+                usageProbe.destroy();
+                usageProbe = null;
+            }
+            close("Local provider configuration changed");
+        }
+
         function close(reason) {
             if (wire) {
                 var old = wire;
@@ -57,6 +88,7 @@ Item {
             var connection = wire;
             function start() {
                 if (wire !== connection || pending !== callback) return;
+                if (root.usageVisible && wire.isCodex) wire.adapter.refreshUsage();
                 wire.deadline.interval = timeout;
                 wire.deadline.restart();
                 operation(wire.adapter, function(result, sessionId) {
@@ -72,6 +104,9 @@ Item {
                 wire = factory.createObject(root, {command: command, isCodex: provider.type === "codex"});
                 connection = wire;
                 wire.failed.connect(reason => { if (wire === connection) close(reason); });
+                wire.usageReported.connect(buckets => {
+                    if (wire === connection) root.usageReported(provider.id || provider.name, buckets);
+                });
                 wire.open(start);
             }
             return {abort: function() { if (pending === callback) close("Request cancelled"); }};
@@ -84,7 +119,8 @@ Item {
 
         return {
             key: key,
-            close: close,
+            dispose: dispose,
+            refreshUsage: refreshUsage,
             clearSession: function() { if (catalog) close("Chat cleared"); },
             listModels: function(callback) {
                 if (catalog) {
@@ -95,6 +131,14 @@ Item {
                 if (listing.length > 1) return;
                 run((agent, done) => agent.listModels(done), 30000, (entries, error) => {
                     catalog = entries;
+                    var executable = provider.type === "acp" && AgUsage.executable(provider.command);
+                    if (catalog && executable) {
+                        usageProbe = usageFactory.createObject(root, {executable, models: catalog});
+                        usageProbe.usageReported.connect(buckets => {
+                            if (usageProbe) root.usageReported(provider.id || provider.name, buckets);
+                        });
+                        if (root.usageVisible) usageProbe.refresh();
+                    }
                     var callbacks = listing;
                     listing = [];
                     callbacks.forEach(cb => cb(copyCatalog(), error));

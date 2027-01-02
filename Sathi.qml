@@ -228,6 +228,7 @@ PluginComponent {
     ChatBackendSettings {
         id: backendSettings
         selectedModel: root.aiModel
+        chatVisible: root.chatVisible
         customProviders: pluginData.customProviders || []
         geminiApiKey: pluginData.geminiApiKey || ""
         openaiApiKey: pluginData.openaiApiKey || ""
@@ -454,6 +455,9 @@ PluginComponent {
             ChatBottomBar {
                 id: columnBottomSection
                 availableAisModel: root.availableAisModel
+                usage: backendSettings.usage
+                chatVisible: root.chatVisible
+                onRefreshUsage: backendSettings.refreshUsage()
                 aiModel: root.aiModel
                 thinkingInfo: root.thinkingInfo
                 thinkingLevel: root.thinkingLevel
