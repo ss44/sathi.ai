@@ -543,7 +543,8 @@ function folderProvider(ref) {
     if (!selected || selected.instance.type !== "openai" || selected.instance.localAgent) return null;
     var instance = selected.instance;
     var config = {model: selected.model.name, apiKey: instance.credential,
-                  url: instance.url || "https://api.openai.com"};
+                  url: instance.url || "https://api.openai.com",
+                  onHeaders: observeUsage(instance, selected.model)};
     return {
         label: instance.name + " · " + config.model + " · " + config.url,
         current: function() {

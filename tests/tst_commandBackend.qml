@@ -42,14 +42,16 @@ Item {
 
         function initTestCase() {
             original = Http.request;
-            Http.request = function(method, url, cb, data) {
+            Http.request = function(method, url, cb, data, headers, onHeaders) {
                 if (method === "GET") cb({data: [{id: "model"}]}, null);
-                else post = {url: url, data: JSON.parse(JSON.stringify(data)), done: cb};
+                else post = {url: url, data: JSON.parse(JSON.stringify(data)), done: cb, onHeaders};
                 return {abort: function() {}};
             };
             Providers.clearProviders();
             Providers.addCustomProvider("openai", "Fixture", "", "https://fixture.invalid", false, "test");
             Providers.fetchModelsForInstance("test", function() {});
+            Providers.addCustomProvider("anthropic", "Claude", "", "", false, "anthropic");
+            Providers.fetchModelsForInstance("anthropic", function() {});
             backend.model = "test|model";
         }
         function cleanupTestCase() {
@@ -90,6 +92,40 @@ Item {
             compare(History.getHistory()[0].metadata.skillName, "audit");
             verify(!JSON.stringify(History.getHistory()).includes("Private"));
             verify(JSON.stringify(post.data.messages).includes("Private skill"));
+        }
+
+        function test_skill_usage_data() {
+            return [
+                {tag: "chat", model: "test|model", folder: false},
+                {tag: "folder", model: "test|model", folder: true},
+                {tag: "anthropic", model: "anthropic|model", folder: false}
+            ];
+        }
+
+        function test_skill_usage(data) {
+            const seen = [];
+            Providers.setUsageSink((model, windows) => seen.push({model, windows}));
+            try {
+                backend.model = data.model;
+                if (data.folder) {
+                    backend.allowCommandTools = true;
+                    backend.commands.choose("/tmp/selected");
+                }
+                sendSkill();
+                verify(typeof post.onHeaders === "function");
+                const headers = {"x-ratelimit-limit-tokens": "200", "x-ratelimit-remaining-tokens": "50"};
+                post.onHeaders({status: 200, getResponseHeader: name => headers[name]});
+                compare(seen.length, 1);
+                compare(seen[0].model, data.model);
+                compare(seen[0].windows[0].percent, 25);
+                verify(!JSON.stringify(seen).includes("Private"));
+                post.done(data.model === "anthropic|model" ? {content: [{text: "Done"}]}
+                    : {choices: [{message: {role: "assistant", content: "Done"}}]}, null);
+                compare(reply, "Done");
+            } finally {
+                Providers.setUsageSink(null);
+                backend.model = "test|model";
+            }
         }
 
         function test_skill_cannot_enable_commands() {

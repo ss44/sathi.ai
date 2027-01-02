@@ -138,5 +138,5 @@ function folderRequest(config, messages, allowMore, callback) {
         var choice = response && response.choices && response.choices[0];
         // Error bodies can echo tool output.
         callback(!error && choice && choice.finish_reason !== "length" ? choice.message : null);
-    }, data, headers);
+    }, data, headers, config.onHeaders);
 }
