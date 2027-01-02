@@ -3,6 +3,7 @@ import QtQuick
 Item {
     id: root
     required property var runner
+    property int tabId: 0
     property bool allowed: false
     property string folder: ""
     property string identity: ""
@@ -129,13 +130,14 @@ Item {
         t.ids.push(c.id);
         var call = {type: "function", id: c.id, function: {name: f.name, arguments: "{}"}};
         t.messages.push({role: "assistant", content: null, tool_calls: [call]});
-        pending = {token: generation, id: c.id, name: f.name, folder: t.folder, provider: t.provider.label,
+        pending = {tabId, token: generation, id: c.id, name: f.name, folder: t.folder, provider: t.provider.label,
                    command: "/busybox " + (f.name === "list_entries" ? "ls -1A ." : "du -ak -d 1 .")};
     }
 
     function decide(step, approve) {
         var t = turn;
-        if (!step || !pending || step.token !== pending.token || !valid(t)) return;
+        // Different tabs can have the same generation number.
+        if (!step || !pending || step.tabId !== tabId || step.token !== pending.token || !valid(t)) return;
         step = pending;
         pending = null;
         if (!approve) return end("Could not run " + step.name + ". Command denied.", true);

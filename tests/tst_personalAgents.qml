@@ -3,6 +3,7 @@ import QtTest
 import "../ui" as Ui
 import "../providers/providers.js" as Providers
 import "../chatHistory.js" as History
+import "../providers/context.js" as Context
 
 Item {
     width: 380
@@ -31,7 +32,7 @@ Item {
         readFiles: root.reader
         onSubmitted: (message, personal) => Providers.sendMessage(message, (reply, reason) => {
             root.error = reason || "";
-        }, "", personal)
+        }, {history: History, context: Context, systemPrompt: "System", model: draft.model}, personal)
     }
 
     Ui.ChatInput {
@@ -66,14 +67,13 @@ Item {
             Providers.clearProviders();
             Providers.addCustomProvider("openai", "Mock", "", "mock", false, "mock");
             Providers.fetchModelsForInstance("mock", () => {});
-            Providers.setModel("mock|chat");
-            Providers.setSystemPrompt("System");
+            draft.model = "mock|chat";
         }
 
         function cleanupTestCase() {
             Providers.ProviderRegistry.openai = original;
             Providers.clearProviders();
-            Providers.setSmartContext(false);
+            Context.setEnabled(false);
             History.clearChatHistory();
         }
 
@@ -86,7 +86,7 @@ Item {
             root.error = "";
             root.respond = cb => cb("OK", null, {});
             History.clearChatHistory();
-            Providers.setSmartContext(false);
+            Context.setEnabled(false);
             composer.focusInput();
         }
 
@@ -234,7 +234,7 @@ Item {
         }
 
         function test_smart_context_and_summary() {
-            Providers.setSmartContext(true);
+            Context.setEnabled(true);
             for (let i = 0; i < 6; ++i) History.addMessage(i % 2 ? "model" : "user", "old");
             const block = History.createBlock("prior");
             History.assignMessages(block.id, History.getHistory().map(m => m.id));
@@ -260,17 +260,17 @@ Item {
             };
             Providers.addCustomProvider("acp", "Agent", "", null, false, "local", "", agent);
             Providers.fetchModelsForInstance("local", () => {});
-            Providers.setModel("local|agent");
+            draft.model = "local|agent";
             draft.personalEnabled = true;
             draft.text = "task";
             draft.submit();
-            Providers.setModel("mock|chat");
+            draft.model = "mock|chat";
             verify(root.error.includes("own tools"));
             compare(History.getHistory().length, 0);
         }
 
         function test_smart_fallback_keeps_one_turn() {
-            Providers.setSmartContext(true);
+            Context.setEnabled(true);
             for (let i = 0; i < 6; ++i) History.addMessage("user", "old");
             root.respond = cb => root.requests.length === 1 ? cb(null, "failed") : cb("OK", null, {});
             openPicker();
@@ -284,7 +284,7 @@ Item {
         }
 
         function test_disabled_before_smart_fallback() {
-            Providers.setSmartContext(true);
+            Context.setEnabled(true);
             for (let i = 0; i < 6; ++i) History.addMessage("user", "old");
             root.respond = cb => { root.pending = cb; };
             openPicker();

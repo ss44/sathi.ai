@@ -17,14 +17,12 @@ PluginComponent {
     layerNamespacePlugin: "dank:sathi-ai"
 
     property var displayText: "✨"
-    property bool isLoading: false
-    property string aiModel: pluginData.aiModel || ""
+    readonly property string aiModel: chatSessions.current?.model || ""
     readonly property var thinkingPreferences: pluginData.thinkingLevels || ({})
     readonly property string savedThinkingLevel: thinkingPreferences[aiModel] || ""
     readonly property var thinkingInfo: backendSettings.thinkingInfo
     readonly property string thinkingLevel: thinkingInfo && thinkingInfo.levels.some(level => level.value === savedThinkingLevel)
                                           ? savedThinkingLevel : ""
-    property bool useGrounding: true
     property string systemPrompt: pluginData.systemPrompt || "You are a helpful assistant. Answer concisely. The chat client you are running in is small so keep answers brief. For context the current date is " + (new Date()).toDateString() + "." 
     property string resizeCorner: pluginData.resizeCorner || "right"
     readonly property bool useSlideout: pluginData.chatPresentation === "slideout"
@@ -106,7 +104,6 @@ PluginComponent {
         }
     }
 
-    property ListModel chatModel: ListModel { }
     property ListModel availableAisModel: ListModel { }
     property bool isModelAvailable: true
 
@@ -133,13 +130,13 @@ PluginComponent {
         }
     }
 
-    onAvailableAisModelChanged: {
+    onAiModelChanged: {
         root.checkModelAvailability();
     }
 
     function checkModelAvailability() {
         if (!root.aiModel) {
-            root.isModelAvailable = false; // Or false if strict, but if empty usually means not set/default
+            root.isModelAvailable = false;
             return;
         }
 
@@ -156,73 +153,23 @@ PluginComponent {
         hiddenNotificationProcess.running = true
     }
 
-    CommandRunner { id: commandRunnerProcess }
-    PersonalFiles {
-        id: personalFiles
-        personalEnabled: chatDraft.personalEnabled
-    }
-
-    ChatDraft {
-        id: chatDraft
+    ChatSessions {
+        id: chatSessions
+        runnerFactory: Component { CommandRunner {} }
+        readerFactory: Component { PersonalFiles { personalEnabled: chatSessions.personalEnabled } }
+        allowCommandTools: root.pluginData.allowCommandTools === true
         personalEnabled: root.pluginData.usePersonalAgents === true
-        model: root.aiModel
-        readFiles: (action, key, callback) => personalFiles.read(action, key, callback)
-        onSubmitted: (message, personal) => root.processMessage(message, personal)
-    }
-
-    ChatBackendChat {
-        commandRunner: commandRunnerProcess
-        id: backendChat
-        allowCommandTools: pluginData.allowCommandTools === true
-        personalEnabled: chatDraft.personalEnabled
-        persistChatHistory: pluginData.persistChatHistory ?? false
-
-        thinkingLevel: root.savedThinkingLevel
-        model: root.aiModel
-        useGrounding: root.useGrounding
-        systemPrompt: root.systemPrompt
-        maxHistory: pluginData.maxMessageHistory || 20
-
-        smartContext: pluginData.smartContext === true
-        fastModel: pluginData.smartContextModel || ""
-
         pluginId: root.pluginId
         pluginService: root.pluginService
-
-        onNewMessage: (text, isError, metadata) => {
-            root.isLoading = false;
-            // Remove the thinking bubble if it exists
-            if (chatModel.count > 0) {
-                 var last = chatModel.get(chatModel.count - 1);
-                 if (last.isThinking === true) {
-                     chatModel.remove(chatModel.count - 1);
-                 }
-             }
-            chatModel.append(createChatEntry(text, false, true, false, metadata));
-
-            root.pruneUiHistory();
-            
-            if (!metadata?.commandRecords) root.showMessageAlertIfHidden(text);
-        }
-
-        onRoutingStatus: (status) => {
-            root.updateThinkingStatus(status);
-        }
-
-        onChatHistoryLoaded: (chatHistory) => {
-            console.debug("Chat history loaded:", chatHistory);
-            for (var i = 0; i < chatHistory.length; i++) {
-                var message = chatHistory[i];
-                chatModel.append(createChatEntry(
-                    message.content,
-                    message.role === "user",
-                    false,
-                    false,
-                    message.metadata || {}
-                ));
-            }
-            root.pruneUiHistory();
-        }
+        defaultModel: root.pluginData.aiModel || ""
+        persist: root.pluginData.persistChatHistory ?? false
+        thinkingLevels: root.thinkingPreferences
+        systemPrompt: root.systemPrompt
+        maxHistory: root.pluginData.maxMessageHistory || 20
+        smartContext: root.pluginData.smartContext === true
+        fastModel: root.pluginData.smartContextModel || ""
+        onReceived: text => root.showMessageAlertIfHidden(text)
+        onResetLocalSessions: tabId => backendSettings.clearLocalSessions(tabId)
     }
 
     ChatBackendSettings {
@@ -240,8 +187,7 @@ PluginComponent {
 
         onClearingModels: () => {
             console.debug("Clearing existing models before reload");
-            backendChat.commands.reset();
-            backendChat.refreshCommands();
+            chatSessions.refreshCommands(true);
             availableAisModel.clear();
         }
 
@@ -251,66 +197,14 @@ PluginComponent {
                 for (var i = 0; i < data.length; i++) {
                     availableAisModel.append(data[i]); // Append each item to the ListModel
                 }
+                if (data.length && chatSessions.current && !chatSessions.current.model)
+                    chatSessions.selectModel(data[0].id);
                 root.checkModelAvailability();
-                backendChat.refreshCommands();
+                chatSessions.refreshCommands(false);
             } catch (err) {
                 console.error('failed to set models:', err)
             }
         }
-    }
-
-    function pruneUiHistory() {
-        while (chatModel.count > 500) {
-            chatModel.remove(0);
-        }
-    }
-
-    function createChatEntry(text, isUser, shouldAnimate, isThinking, metadata) {
-        return {
-            "text": text,
-            "isUser": isUser,
-            "shouldAnimate": shouldAnimate,
-            "isThinking": isThinking,
-            "thinkingStartTime": isThinking ? Date.now() : 0,
-            "thinkingStatus": "",
-            "commandRecords": metadata?.commandRecords || "[]",
-            "metadata": metadata || {}
-        };
-    }
-
-    // Live routing status for the thinking bubble (smarter context phases).
-    function updateThinkingStatus(status) {
-        for (var i = chatModel.count - 1; i >= 0; i--) {
-            var entry = chatModel.get(i);
-            if (entry.isThinking === true) {
-                chatModel.setProperty(i, "thinkingStatus", status);
-                return;
-            }
-        }
-    }
-
-    function processMessage(message, personal) {
-        if (root.isLoading) {
-            try {
-                backendChat.abortCurrentRequest();
-            } catch (e) {
-                console.error("Error aborting request: " + e);
-            }
-            if (chatModel.count > 0) {
-                 var last = chatModel.get(chatModel.count - 1);
-                 if (last && last.isThinking === true) {
-                     chatModel.remove(chatModel.count - 1);
-                 }
-            }
-        }
-
-        const metadata = personal?.skill ? {skillName: personal.skill.name} : {};
-        chatModel.append(createChatEntry(message, true, false, false, metadata));
-        root.pruneUiHistory();
-        root.isLoading = true;
-        
-        chatModel.append(createChatEntry("", false, true, true, {}));
-        backendChat.sendMessage(message, personal);
     }
 
     popoutContent: chatPopout
@@ -383,11 +277,44 @@ PluginComponent {
 
     Component {
         id: chatContent
+        Loader {
+            active: !!chatSessions.current
+            sourceComponent: chatViewComponent
+            function focusInput() { item?.focusInput(); }
+        }
+    }
+
+    Component {
+        id: chatViewComponent
         Item {
             id: chatView
 
             function focusInput() {
                 columnBottomSection.focusInput();
+            }
+
+            Keys.onPressed: event => {
+                if (!tabBar.visible || !(event.modifiers & Qt.ControlModifier)) return;
+                if (event.key === Qt.Key_T) chatSessions.add();
+                else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
+                    chatSessions.cycle(event.modifiers & Qt.ShiftModifier ? -1 : 1);
+                else return;
+                event.accepted = true;
+                focusInput();
+            }
+
+            ChatTabBar {
+                id: tabBar
+                sessions: chatSessions
+                models: root.availableAisModel
+                visible: !!chatSessions.current && models.count > 0
+                vertical: root.pluginData.chatTabPosition === "side"
+                x: vertical ? Theme.spacingXS : Theme.spacingL
+                y: Theme.spacingXS
+                width: vertical ? size : parent.width - 2 * x
+                height: vertical ? parent.height - 2 * y
+                    - (resizeGrip.visible && root.resizeCorner === "left" ? resizeGrip.gripSize : 0) : size
+                onFocusRequested: chatView.focusInput()
             }
 
             EmptyChatState {
@@ -397,12 +324,13 @@ PluginComponent {
             Flickable {
                 id: flickable
                 visible: availableAisModel.count > 0
-                anchors.top: parent.top
-                anchors.left: parent.left
+                anchors.top: tabBar.vertical ? parent.top : tabBar.bottom
+                anchors.left: tabBar.vertical ? tabBar.right : parent.left
                 anchors.right: parent.right
                 anchors.bottom: commandPanel.top
-                anchors.bottomMargin: Theme.spacingL
                 anchors.margins: Theme.spacingL
+                anchors.topMargin: 0
+                anchors.leftMargin: tabBar.vertical ? 0 : Theme.spacingL
 
                 contentWidth: width
                 contentHeight: chatColumn.height
@@ -423,7 +351,7 @@ PluginComponent {
                     onHeightChanged: flickable.scrollToBottom()
 
                     Repeater {
-                        model: root.chatModel
+                        model: chatSessions.current?.messages ?? null
                         delegate: ChatBubble {
                             commandRecords: model.commandRecords
                             text: model.text
@@ -443,17 +371,19 @@ PluginComponent {
 
             CommandPanel {
                 id: commandPanel
-                controller: backendChat.commands
-                supported: backendChat.supportsCommands
-                anchors.left: parent.left
-                anchors.right: parent.right
+                controller: chatSessions.current.commands
+                supported: chatSessions.current.supportsCommands
+                anchors.left: columnBottomSection.left
+                anchors.right: columnBottomSection.right
                 anchors.bottom: columnBottomSection.top
-                anchors.margins: Theme.spacingM
+                anchors.bottomMargin: Theme.spacingM
                 height: visible ? implicitHeight : 0
             }
 
             ChatBottomBar {
                 id: columnBottomSection
+                chat: chatSessions.current
+                anchors.leftMargin: tabBar.vertical ? tabBar.x + tabBar.width + Theme.spacingXS : Theme.spacingL
                 availableAisModel: root.availableAisModel
                 usage: backendSettings.usage
                 chatVisible: root.chatVisible
@@ -467,25 +397,15 @@ PluginComponent {
                     root.pluginService.savePluginData(root.pluginId, "thinkingLevels", prefs);
                 }
                 isModelAvailable: root.isModelAvailable
-                draft: chatDraft
                 showPinButton: !root.useSlideout
                 popoutSticky: root.popoutSticky
                 popoutHeight: root.useSlideout ? chatView.height : root.popoutHeight
-                pluginId: root.pluginId
-                pluginService: root.pluginService
                 resizeCorner: root.resizeCorner
                 resizeGripSize: resizeGrip.visible ? resizeGrip.gripSize : 0
 
-                onClearChat: () => {
-                    chatDraft.cancel();
-                    backendChat.abortCurrentRequest();
-                    root.isLoading = false;
-                    backendSettings.clearLocalSessions();
-                    backendChat.clearChat();
-                }
+                onModelSelected: model => chatSessions.selectModel(model)
+                onClearChat: tab => chatSessions.clear(tab)
                 onToggleSticky: () => root.popoutSticky = !root.popoutSticky
-                onCheckModelAvailability: () => root.checkModelAvailability()
-                onAiModelChanged: root.aiModel = aiModel
             }
 
             ResizeGrip {

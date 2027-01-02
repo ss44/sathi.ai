@@ -113,7 +113,7 @@ For another agent that speaks the [Agent Client Protocol](https://agentclientpro
 
 When a model offers reasoning controls, the current **Thinking level** appears beside the model name. Click either label to see its options. Sathi uses the CLI’s setting until you pick a level and remembers your choice per provider instance and model. A change applies to the next message in the same conversation.
 
-Each provider instance and model has its own agent conversation. Follow-ups send only the new message. **Persist Chat History** lets Sathi save the session ID for the next launch. Codex can resume its threads, and ACP agents can resume when they support session loading. **Clear chat** starts fresh in Sathi. The CLI controls retention of its own transcripts.
+Each tab has a separate agent conversation per provider instance and model. Follow-ups send only the new message. **Persist Chat History** lets Sathi save the session ID for the next launch. Codex can resume its threads, and ACP agents can resume when they support session loading. **Clear chat** starts fresh in Sathi. The CLI controls retention of its own transcripts.
 
 Local agents manage their context and are excluded from Smarter Context routing and background summarization. Codex runs with a read-only sandbox. Sathi cancels ACP permission prompts and does not provide client-side filesystem or terminal tools. The installed agent's own settings govern tools it can use independently.
 
@@ -142,6 +142,14 @@ full-recent-history behavior, so nothing ever blocks your chat.
 2. The bottom bar contains the **Usage** pie, Settings, Clear chat, and a pin toggle.
 3. Click the model label and select your preferred model.
 4. Type your message and press Enter!
+
+### Chat tabs
+
+Click **+** or press **Ctrl+T** to open a fresh chat with the current model. Pick a different model in the new tab if you want another agent. Changing models inside an existing tab keeps that conversation. Each tab has its own messages, draft, selected skill, folder selection, context summaries and agent sessions.
+
+Click an emoji to switch chats, or use **Ctrl+Tab** and **Ctrl+Shift+Tab**. Hover over an emoji to see the model and a short preview. A hollow dot means a reply is in progress. A solid dot marks an unread reply. Under **Settings → Chat tabs**, choose **Top** (default) or **Side** for a vertical strip on the left.
+
+**Clear chat** resets only the current conversation. Use **×** to close the current tab or middle-click an emoji to close that tab. Closing removes its saved history from Sathi. With **Persist Chat History** on, Sathi restores open tabs, model choices and the active tab after a restart. Drafts and folder permissions stay in memory only. Providers control any memory they maintain outside Sathi.
 
 ### Remaining usage
 

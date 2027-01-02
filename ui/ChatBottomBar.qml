@@ -20,19 +20,17 @@ Column {
     signal thinkingLevelSelected(string level)
     property string aiModel
     property bool isModelAvailable
-    required property var draft
+    required property ChatBackendChat chat
     property bool showPinButton: true
     property bool popoutSticky
     property real popoutHeight
-    property string pluginId
-    property var pluginService
     property string resizeCorner: "right"
     property real resizeGripSize: 0
 
     signal refreshUsage()
-    signal clearChat()
+    signal modelSelected(string model)
+    signal clearChat(var tab)
     signal toggleSticky()
-    signal checkModelAvailability()
 
     readonly property real resizeGripInset: Math.max(0, resizeGripSize - Theme.spacingL)
     readonly property real leftInset: resizeCorner === "left" ? resizeGripInset : 0
@@ -59,7 +57,7 @@ Column {
     anchors.leftMargin: Theme.spacingL
     anchors.rightMargin: Theme.spacingL
     anchors.bottomMargin: Theme.spacingXS
-    visible: availableAisModel.count > 0
+    visible: !!chat && availableAisModel.count > 0
 
     spacing: Theme.spacingM
     width: parent.width
@@ -122,7 +120,7 @@ Column {
     ChatInput {
         id: chatInput
         width: parent.width
-        draft: columnBottomSection.draft
+        draft: columnBottomSection.chat.draft
         theme: Theme
         pickerHeight: columnBottomSection.popoutHeight * 0.4
     }
@@ -184,15 +182,12 @@ Column {
             maxPopupHeight: popoutHeight * 0.6
             model: availableAisModel
 
-            currentValueId: columnBottomSection.aiModel
-
-            onCurrentValueIdChanged: {
-                if (currentValueId !== columnBottomSection.aiModel && pluginService) {
-                    columnBottomSection.aiModel = currentValueId;
-                    pluginService.savePluginData(pluginId, "aiModel", currentValueId);
-                    columnBottomSection.checkModelAvailability();
-                }
+            Binding {
+                target: cbModelSelector
+                property: "currentValue"
+                value: columnBottomSection.aiModel
             }
+            onValueChanged: value => columnBottomSection.modelSelected(value)
         }
 
         ChatSelector {
@@ -231,12 +226,13 @@ Column {
                 }
 
                 onClicked: () => {
+                    const tab = columnBottomSection.chat;
                     clearChatConfirm.showWithOptions({
                         title: "Clear Chat",
                         message: "Are you sure you want to clear the current chat history? This action cannot be undone.",
                         confirmText: "Clear",
                         confirmColor: Theme.error,
-                        onConfirm: () => columnBottomSection.clearChat()
+                        onConfirm: () => columnBottomSection.clearChat(tab)
                     });
                 }
             }

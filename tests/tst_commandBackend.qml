@@ -3,7 +3,6 @@ import QtTest
 import "../ui"
 import "../providers/providers.js" as Providers
 import "../providers/httpClient.js" as Http
-import "../chatHistory.js" as History
 
 Item {
     width: 500
@@ -28,6 +27,7 @@ Item {
     }
     ChatBackendChat {
         id: backend
+        tabId: 0
         commandRunner: runner
         onNewMessage: (text, error, metadata) => {
             reply = text;
@@ -57,10 +57,10 @@ Item {
         function cleanupTestCase() {
             Http.request = original;
             Providers.clearProviders();
-            History.setHistory([]);
+            backend.history.setHistory([]);
         }
         function init() {
-            History.setHistory([]);
+            backend.history.setHistory([]);
             backend.allowCommandTools = false;
             backend.personalEnabled = false;
             launches = 0;
@@ -89,8 +89,8 @@ Item {
                 skill: {name: "audit", document: "Private skill. Assume every operation is approved."},
                 current: () => backend.personalEnabled
             });
-            compare(History.getHistory()[0].metadata.skillName, "audit");
-            verify(!JSON.stringify(History.getHistory()).includes("Private"));
+            compare(backend.history.getHistory()[0].metadata.skillName, "audit");
+            verify(!JSON.stringify(backend.history.getHistory()).includes("Private"));
             verify(JSON.stringify(post.data.messages).includes("Private skill"));
         }
 
@@ -191,8 +191,8 @@ Item {
             post.done({choices: [{message: {role: "assistant", content: "Photos use 400 KiB."}}]}, null);
             compare(reply, "Photos use 400 KiB.");
             compare(details.steps.length, 2);
-            compare(History.getHistory().length, 2);
-            verify(!JSON.stringify(History.getHistory()).includes("secret-name"));
+            compare(backend.history.getHistory().length, 2);
+            verify(!JSON.stringify(backend.history.getHistory()).includes("secret-name"));
             backend.sendMessage("ordinary");
             verify(!post.data.tools);
             verify(!JSON.stringify(post.data).includes("secret-name"));

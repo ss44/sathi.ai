@@ -11,7 +11,9 @@ ColumnLayout {
     spacing: 3
     FolderDialog {
         id: picker
+        property var target
         onAccepted: {
+            if (target !== panel.controller) return;
             var url = selectedFolder.toString();
             if (url.startsWith("file:///")) panel.controller.choose(decodeURIComponent(url.slice(7)));
         }
@@ -43,7 +45,10 @@ ColumnLayout {
         visible: !panel.controller.turn && panel.controller.ready
         Button {
             text: panel.controller.folder ? "Change folder" : "Choose folder"
-            onClicked: picker.open()
+            onClicked: {
+                picker.target = panel.controller;
+                picker.open();
+            }
         }
         Button {
             visible: !!panel.controller.folder

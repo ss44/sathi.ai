@@ -155,8 +155,8 @@ Item {
         }
     }
 
-    function clearLocalSessions() {
-        for (var id in localAgents.clients) localAgents.clients[id].clearSession();
+    function clearLocalSessions(tabId) {
+        for (var id in localAgents.clients) localAgents.clients[id].clearSession(tabId);
     }
 
     function isModelAvailable(modelName) {

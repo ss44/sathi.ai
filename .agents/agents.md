@@ -12,6 +12,7 @@ Sathi AI is a desktop Generative AI chat widget built for Dank Material Shell. I
 - `Settings.qml`: The main settings page entry point.
 - `ui/`: Contains the visual components.
   - `ChatBubble.qml`: Renders individual chat messages. Handles Markdown parsing, code blocks, Google Search grounding chips, and token/cost metadata hovering.
+  - `ChatSessions.qml` owns one `ChatBackendChat` per tab and persists the tab list, models and active ID under `chatTabs`. `ChatTabBar.qml` presents the same tabs in the popout, slideout and detached window. The provider catalog is shared. Keep `chatHistory.js` and `providers/context.js` instance-scoped (no `.pragma library`) and pass the originating chat to provider callbacks. Tab zero uses the original storage keys. Other tabs append `_<id>` to each history, context and session key.
   - `ChatBottomBar.qml`: The input area, AI model selector, clear chat, and settings shortcuts.
   - `AiSelector.qml`: The dropdown component for selecting active models, grouping them by provider name.
   - `ProviderList.qml`: The core Settings UI for dynamically adding/removing/editing provider instances.
@@ -65,7 +66,7 @@ When the `smartContext` setting is enabled, `providers.js#sendMessage` delegates
 - Negotiation legs are ephemeral: never persisted to `chatHistory.js`. Their token usage is merged into the final message metadata (including the legacy fallback path) along with `bucketName`, the summary of the bucket the exchange was filed under (rendered in the `ChatBubble` info tooltip). Persistence for the final exchange is batched into a single write; `ChatBackendChat` skips its own model-message append when `metadata.smartContext === true`.
 - Blocks live in `chatHistory.js` as a parallel index over `masterHistory` (referenced by stable message ids), persist under the separate `contextBlocks` key, survive pruning as summary-only entries, and are capped with LRU eviction (`setMaxBlocks`).
 - Background summarization uses the configured fast model (`smartContextModel` setting) via `providers.js#sendRaw`, a one-off chat with no history side-effects. Stored summaries are sanitized (markers/newlines/quotes stripped) so the manifest can never carry protocol text.
-- Routing status reaches the UI through a sink chain: `context.js` calls `deps.onStatus` → `providers.js#emitRoutingStatus` → the sink registered by `ChatBackendChat.qml` (`setRoutingStatusSink`) → the `routingStatus` signal → `Sathi.qml#updateThinkingStatus`, which pins the thinking bubble's phrase (`ChatBubble.qml#thinkingStatus`). Status copy is user-facing ("Checking which context matters", "Fetching relevant earlier context", "Answering with full history").
+- `context.js` calls the originating chat's `onStatus` callback. `ChatBackendChat.qml` checks the request ID before updating its thinking bubble, including while the tab is in the background.
 - Any routing failure after retries falls back to `sendMessageLegacy` exactly once. `sendRaw` restores both the model and API key of provider module state so fast-model requests on other instances cannot leak credentials. Keep that ladder intact when touching routing code.
 
 ### 10. Headless JS Tests

@@ -1,5 +1,5 @@
-.pragma library
-.import "../chatHistory.js" as ChatHistory
+// Instance-scoped alongside the importing chat backend.
+var ChatHistory = null;
 
 // Smart context routing (issue #72): instead of sending the entire linear history,
 // messages are grouped into summarized context buckets. Each user message negotiates
@@ -45,6 +45,7 @@ var SUMMARIZER_SYSTEM = "You compress conversation segments into ultra-short con
 
 function init(dependencies) {
     deps = dependencies;
+    ChatHistory = deps.history;
 }
 
 // Routing status for the UI (shown in the thinking bubble while negotiating).

@@ -47,6 +47,17 @@ PluginSettings {
     }
 
     SelectionSetting {
+        settingKey: "chatTabPosition"
+        label: "Chat tabs"
+        description: "Show chat icons across the top or down the left side."
+        options: [
+            { "label": "Top", "value": "top" },
+            { "label": "Side", "value": "side" }
+        ]
+        defaultValue: "top"
+    }
+
+    SelectionSetting {
         settingKey: "resizeCorner"
         label: "Resize Corner"
         description: "Choose which corner of the popout should be used for resizing."
@@ -69,7 +80,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "persistChatHistory"
         label: "Persist Chat History across Sessions"
-        description: "Enable or disable persistence of chat history across sessions."
+        description: "Restore open tabs, models and chat history after restarting. Drafts stay in memory only."
         defaultValue: false
     }
 

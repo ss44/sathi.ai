@@ -3,6 +3,7 @@ import "../providers/acp.js" as Acp
 import "../providers/codexCli.js" as Codex
 import "../providers/providers.js" as Providers
 import "../chatHistory.js" as History
+import "../providers/context.js" as Context
 
 TestCase {
     name: "LocalAgents"
@@ -144,7 +145,7 @@ TestCase {
     function test_local_route_skips_smart_context_and_preserves_history() {
         History.setHistory([]);
         Providers.clearProviders();
-        Providers.setSmartContext(true);
+        Context.setEnabled(true);
         var local = {
             listModels: cb => cb([{name: "a"}, {name: "b"}], null),
             sendChat: (model, instructions, text, cb, effort) => {
@@ -154,13 +155,14 @@ TestCase {
         };
         Providers.addCustomProvider("acp", "Example", "", null, false, "cli", "b", local);
         Providers.fetchModelsForInstance("cli", models => compare(models[0].id, "cli|b"));
-        Providers.setModel("cli|b");
         for (var i = 0; i < 10; i++) History.addMessage("user", "earlier");
-        Providers.sendMessage("follow-up", reply => compare(reply, "follow-up"), "high");
+        Providers.sendMessage("follow-up", reply => compare(reply, "follow-up"), {
+            model: "cli|b", effort: "high", history: History, context: Context
+        });
         compare(History.getHistory().length, 11);
         Providers.sendRaw([], "cli|b", (reply, error) => verify(error.length > 0));
         Providers.clearProviders();
-        Providers.setSmartContext(false);
+        Context.setEnabled(false);
         History.setHistory([]);
     }
 }
