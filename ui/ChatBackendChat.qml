@@ -6,6 +6,25 @@ import "../chatHistory.js" as ChatHistory
 Item {
     id: root
 
+    property bool allowCommandTools: false
+    property alias commands: commands
+    property bool supportsCommands: false
+
+    function refreshCommands() {
+        supportsCommands = !!Providers.folderProvider(model);
+    }
+
+    required property var commandRunner
+    CommandTurn {
+        id: commands
+        runner: root.commandRunner
+        allowed: root.allowCommandTools
+        onFinished: (text, error, records) => {
+            if (!error) ChatHistory.addMessage("model", text, {});
+            root.newMessage(text, error, {commandRecords: JSON.stringify(records)});
+        }
+    }
+
     property int maxHistory: 20
 
     property bool running: false
@@ -60,6 +79,8 @@ Item {
     }
 
     onModelChanged: {
+        if (commands) commands.reset();
+        refreshCommands();
         if (model !== "") {
             console.debug("Model changed: " + model);
             Providers.setModel(model);
@@ -71,6 +92,7 @@ Item {
     }
 
     onSystemPromptChanged: {
+        if (commands) commands.reset();
         console.log("System prompt changed: " + systemPrompt);
         Providers.setSystemPrompt(systemPrompt);
     }
@@ -79,6 +101,7 @@ Item {
     property int currentRequestId: 0
 
     function abortCurrentRequest() {
+        commands.cancel();
         root.currentRequestId = root.currentRequestId + 1;
         var req = root.currentRequest;
         root.currentRequest = null;
@@ -95,6 +118,14 @@ Item {
         root.currentRequestId = root.currentRequestId + 1;
         var reqId = root.currentRequestId;
         if (model) Providers.setModel(model);
+        if (commands.allowed && commands.ready && commands.identity) {
+            var provider = Providers.folderProvider(model);
+            if (provider) {
+                ChatHistory.addMessage("user", text);
+                commands.begin(provider, systemPrompt, ChatHistory.getHistory());
+                return;
+            }
+        }
         var req = Providers.sendMessage(text, function(response, error, metadata) {
             if (reqId !== root.currentRequestId) {
                 console.debug("Ignoring response from aborted request. reqId: " + reqId + " current: " + root.currentRequestId);
@@ -155,6 +186,7 @@ Item {
     }
 
     function clearChat() {
+        commands.reset();
         console.debug("Clearing chat history as requested.");
         var currentInstanceId = Providers.resolveInstance() ? Providers.resolveInstance().instance.id : null;
         if (currentInstanceId) {

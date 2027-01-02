@@ -493,3 +493,21 @@ function sendStatefulMessage(text, cModel, instance, provider, callback) {
 function isModelLoaded(modelName) {
     return loadedModels.hasOwnProperty(modelName);
 }
+
+function folderProvider(ref) {
+    var selected = ref && resolveInstance(ref);
+    if (!selected || selected.instance.type !== "openai" || selected.instance.localAgent) return null;
+    var instance = selected.instance;
+    var config = {model: selected.model.name, apiKey: instance.credential,
+                  url: instance.url || "https://api.openai.com"};
+    return {
+        label: instance.name + " · " + config.model + " · " + config.url,
+        current: function() {
+            var active = resolveInstance(ref);
+            return active && active.instance === instance && active.model === selected.model;
+        },
+        send: function(messages, allowMore, done) {
+            return OpenAI.folderRequest(config, messages, allowMore, done);
+        }
+    };
+}

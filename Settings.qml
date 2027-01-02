@@ -73,6 +73,13 @@ PluginSettings {
         defaultValue: false
     }
 
+    ToggleSetting {
+        settingKey: "allowCommandTools"
+        label: "Allow Sathi command tools"
+        description: "Choose a folder in chat and approve each read-only listing or size report before sharing it with an OpenAI-compatible model. Requires the Linux sandbox runner."
+        defaultValue: false
+    }
+
     FastModelSelector {
         width: parent.width
     }
